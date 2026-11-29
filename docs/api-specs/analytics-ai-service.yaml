@@ -193,25 +193,6 @@ paths:
         "403": { $ref: '#/components/responses/Forbidden' }
         "500": { $ref: '#/components/responses/ReportFailure' }
 
-  /api/v1/analytics/couriers/workload:
-    get:
-      tags: [AnalyticsReports]
-      operationId: courierWorkloadReport
-      summary: Current projected courier workload for DISPATCHER or SYSTEM_ADMIN
-      description: Known couriers sorted by ID, including zero-workload couriers. No date filters. Empty storage returns zero total and an empty list. Read time does not guarantee broker completeness or online availability.
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - $ref: '#/components/parameters/ReportDistrict'
-      responses:
-        "200":
-          description: Current active orders across known couriers
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ApiResponseCourierWorkloadReport' }
-        "401": { $ref: '#/components/responses/Unauthenticated' }
-        "403": { $ref: '#/components/responses/Forbidden' }
-        "500": { $ref: '#/components/responses/ReportFailure' }
-
   /api/v1/analytics/health:
     get:
       tags: [OperationalKpi]
@@ -238,43 +219,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ApiResponseOperationalKpiSummary'
-
-  /api/v1/analytics/couriers:
-    get:
-      tags: [OperationalKpi]
-      summary: List courier performance analytics across districts
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - $ref: '#/components/parameters/ReportDistrict'
-      responses:
-        "200":
-          description: List of courier performance metrics
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponseCourierPerformanceList'
-
-  /api/v1/analytics/couriers/{courierId}:
-    get:
-      tags: [OperationalKpi]
-      summary: Get performance analytics for a specific courier
-      security: [{ bearerAuth: [] }]
-      parameters:
-        - name: courierId
-          in: path
-          required: true
-          schema:
-            type: string
-            format: uuid
-      responses:
-        "200":
-          description: Courier performance response
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ApiResponseCourierPerformance'
-        "404":
-          description: Courier not found
 
   /api/v1/analytics/snapshots/aggregate:
     post:
@@ -492,20 +436,6 @@ components:
         completed: { type: integer, format: int64, minimum: 0 }
         successRatePercent: { type: [number, 'null'], minimum: 0, maximum: 100 }
         failureRatePercent: { type: [number, 'null'], minimum: 0, maximum: 100 }
-    CourierWorkloadReportResponse:
-      type: object
-      required: [asOf, totalActiveOrders, couriers]
-      properties:
-        asOf: { type: string, format: date-time }
-        totalActiveOrders: { type: integer, format: int64, minimum: 0 }
-        couriers:
-          type: array
-          items:
-            type: object
-            required: [courierId, activeOrders]
-            properties:
-              courierId: { type: string, format: uuid }
-              activeOrders: { type: integer, format: int64, minimum: 0 }
     ApiResponseDailyDeliveryReport:
       type: object
       required: [success, message, data, timestamp]
@@ -521,14 +451,6 @@ components:
         success: { type: boolean }
         message: { type: string }
         data: { $ref: '#/components/schemas/DeliverySuccessRateResponse' }
-        timestamp: { type: string, format: date-time }
-    ApiResponseCourierWorkloadReport:
-      type: object
-      required: [success, message, data, timestamp]
-      properties:
-        success: { type: boolean }
-        message: { type: string }
-        data: { $ref: '#/components/schemas/CourierWorkloadReportResponse' }
         timestamp: { type: string, format: date-time }
     FailureReasonsResponse:
       type: object
@@ -654,40 +576,6 @@ components:
         success: { type: boolean }
         message: { type: string }
         data: { $ref: '#/components/schemas/OperationalKpiSummaryResponse' }
-        timestamp: { type: string, format: date-time }
-
-    CourierPerformanceResponse:
-      type: object
-      properties:
-        courierId: { type: string, format: uuid }
-        courierName: { type: string }
-        currentDistrict: { type: [string, 'null'], description: 'Latest observed parcel district; not registered operating district' }
-        totalAssigned: { type: integer }
-        deliveredCount: { type: integer }
-        failedCount: { type: integer }
-        avgTransitMinutes: { type: [number, 'null'], deprecated: true, description: 'Measured transit interval unavailable' }
-        onTimePercentage: { type: [number, 'null'], deprecated: true }
-        customerRating: { type: [number, 'null'], deprecated: true, description: 'Rating events unavailable' }
-        status: { type: string }
-        lastEventAt: { type: string, format: date-time }
-
-    ApiResponseCourierPerformance:
-      type: object
-      properties:
-        success: { type: boolean }
-        message: { type: string }
-        data: { $ref: '#/components/schemas/CourierPerformanceResponse' }
-        timestamp: { type: string, format: date-time }
-
-    ApiResponseCourierPerformanceList:
-      type: object
-      properties:
-        success: { type: boolean }
-        message: { type: string }
-        data:
-          type: array
-          items:
-            $ref: '#/components/schemas/CourierPerformanceResponse'
         timestamp: { type: string, format: date-time }
 
     DelayRiskPredictionRequest:

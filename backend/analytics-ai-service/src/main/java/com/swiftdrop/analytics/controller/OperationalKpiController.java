@@ -1,6 +1,5 @@
 package com.swiftdrop.analytics.controller;
 
-import com.swiftdrop.analytics.dto.CourierPerformanceResponse;
 import com.swiftdrop.analytics.dto.OperationalKpiSummaryResponse;
 import com.swiftdrop.analytics.service.SlaMetricsAggregationService;
 import com.swiftdrop.analytics.security.OperationalReportAccess;
@@ -10,11 +9,8 @@ import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-import java.util.UUID;
 
 @RestController
 @RequestMapping({"/api/v1/analytics", "/api/v1/operational-kpi"})
@@ -39,24 +35,6 @@ public class OperationalKpiController {
     public ApiResponse<OperationalKpiSummaryResponse> getKpis(
             @RequestParam(required = false) SriLankanDistrict district, HttpServletRequest request) {
         return ApiResponse.success(metricsService.getKpiSummary(ReportDistrict.of(request, district)), "Operational KPIs retrieved successfully");
-    }
-
-    @GetMapping("/couriers")
-    @OperationalReportAccess
-    @Operation(summary = "List courier performance analytics across districts")
-    public ApiResponse<List<CourierPerformanceResponse>> getCouriers(
-            @RequestParam(required = false) SriLankanDistrict district, HttpServletRequest request) {
-        return ApiResponse.success(metricsService.listCourierPerformances(ReportDistrict.of(request, district)), "Courier performance metrics retrieved");
-    }
-
-    @GetMapping("/couriers/{courierId}")
-    @OperationalReportAccess
-    @Operation(summary = "Get performance analytics for a specific courier")
-    public ResponseEntity<ApiResponse<CourierPerformanceResponse>> getCourier(
-            @PathVariable UUID courierId, HttpServletRequest request) {
-        return metricsService.getCourierPerformance(courierId, ReportDistrict.of(request, null))
-                .map(data -> ResponseEntity.ok(ApiResponse.success(data, "Courier performance found")))
-                .orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @PostMapping("/snapshots/aggregate")

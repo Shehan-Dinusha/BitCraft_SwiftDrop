@@ -14,7 +14,6 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springdoc.core.annotations.ParameterObject;
 import org.springframework.web.bind.annotation.*;
-import java.time.Instant;
 
 @RestController
 @RequestMapping("/api/v1/analytics")
@@ -80,17 +79,5 @@ public class AnalyticsReportController {
                 .toList();
         return ApiResponse.success(new CourierResultsResponse(range.from(), range.to(),
                 OrderProjection.REPORTING_ZONE.getId(), district, couriers), "Courier results retrieved");
-    }
-
-    @GetMapping("/couriers/workload")
-    @Operation(summary = "Current workload for known couriers, including zero-workload couriers")
-    public ApiResponse<CourierWorkloadReportResponse> workload(
-            @RequestParam(required = false) SriLankanDistrict district, HttpServletRequest request) {
-        var asOf = Instant.now();
-        var couriers = reports.workload(ReportDistrict.of(request, district)).stream()
-                .map(courier -> new CourierWorkloadReportResponse.Courier(courier.courierId(), courier.activeOrders())).toList();
-        return ApiResponse.success(new CourierWorkloadReportResponse(asOf,
-                couriers.stream().mapToLong(CourierWorkloadReportResponse.Courier::activeOrders).sum(), couriers),
-                "Current courier workload retrieved");
     }
 }

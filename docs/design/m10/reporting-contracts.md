@@ -1,5 +1,7 @@
 # Member 10 reporting and assistant contracts
 
+> **Removed later:** the `/couriers/workload`, `/couriers` and `/couriers/{courierId}` analytics endpoints below no longer exist; see [Part 4](part-4-reporting-api.md).
+
 ## Decision status
 
 This is the M10 contract established in Part 1 and implemented incrementally through Part 4. `Asia/Colombo`, date rules, and empty-result conventions are the chosen M10 defaults. Cross-service outcome/retry/assignment rules still require the confirmations in [handoff requests](handoff-requests.md). Implementation does not imply teammate approval. Update this document when a handoff changes a rule.

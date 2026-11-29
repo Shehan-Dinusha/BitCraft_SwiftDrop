@@ -145,26 +145,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/analytics/couriers/workload": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Current projected courier workload for DISPATCHER or SYSTEM_ADMIN
-         * @description Known couriers sorted by ID, including zero-workload couriers. No date filters. Empty storage returns zero total and an empty list. Read time does not guarantee broker completeness or online availability.
-         */
-        get: operations["courierWorkloadReport"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/analytics/health": {
         parameters: {
             query?: never;
@@ -229,90 +209,6 @@ export interface paths {
                     content: {
                         "application/json": components["schemas"]["ApiResponseOperationalKpiSummary"];
                     };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/analytics/couriers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List courier performance analytics across districts */
-        get: {
-            parameters: {
-                query?: {
-                    /** @description For a SYSTEM_ADMIN, one district (omit it for the whole island). Ignored for a DISPATCHER, who always gets their own district. */
-                    district?: components["parameters"]["ReportDistrict"];
-                };
-                header?: never;
-                path?: never;
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description List of courier performance metrics */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiResponseCourierPerformanceList"];
-                    };
-                };
-            };
-        };
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/analytics/couriers/{courierId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get performance analytics for a specific courier */
-        get: {
-            parameters: {
-                query?: never;
-                header?: never;
-                path: {
-                    courierId: string;
-                };
-                cookie?: never;
-            };
-            requestBody?: never;
-            responses: {
-                /** @description Courier performance response */
-                200: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content: {
-                        "application/json": components["schemas"]["ApiResponseCourierPerformance"];
-                    };
-                };
-                /** @description Courier not found */
-                404: {
-                    headers: {
-                        [name: string]: unknown;
-                    };
-                    content?: never;
                 };
             };
         };
@@ -636,18 +532,6 @@ export interface components {
             successRatePercent: number | null;
             failureRatePercent: number | null;
         };
-        CourierWorkloadReportResponse: {
-            /** Format: date-time */
-            asOf: string;
-            /** Format: int64 */
-            totalActiveOrders: number;
-            couriers: {
-                /** Format: uuid */
-                courierId: string;
-                /** Format: int64 */
-                activeOrders: number;
-            }[];
-        };
         ApiResponseDailyDeliveryReport: {
             success: boolean;
             message: string;
@@ -659,13 +543,6 @@ export interface components {
             success: boolean;
             message: string;
             data: components["schemas"]["DeliverySuccessRateResponse"];
-            /** Format: date-time */
-            timestamp: string;
-        };
-        ApiResponseCourierWorkloadReport: {
-            success: boolean;
-            message: string;
-            data: components["schemas"]["CourierWorkloadReportResponse"];
             /** Format: date-time */
             timestamp: string;
         };
@@ -820,45 +697,6 @@ export interface components {
             success?: boolean;
             message?: string;
             data?: components["schemas"]["OperationalKpiSummaryResponse"];
-            /** Format: date-time */
-            timestamp?: string;
-        };
-        CourierPerformanceResponse: {
-            /** Format: uuid */
-            courierId?: string;
-            courierName?: string;
-            /** @description Latest observed parcel district; not registered operating district */
-            currentDistrict?: string | null;
-            totalAssigned?: number;
-            deliveredCount?: number;
-            failedCount?: number;
-            /**
-             * @deprecated
-             * @description Measured transit interval unavailable
-             */
-            avgTransitMinutes?: number | null;
-            /** @deprecated */
-            onTimePercentage?: number | null;
-            /**
-             * @deprecated
-             * @description Rating events unavailable
-             */
-            customerRating?: number | null;
-            status?: string;
-            /** Format: date-time */
-            lastEventAt?: string;
-        };
-        ApiResponseCourierPerformance: {
-            success?: boolean;
-            message?: string;
-            data?: components["schemas"]["CourierPerformanceResponse"];
-            /** Format: date-time */
-            timestamp?: string;
-        };
-        ApiResponseCourierPerformanceList: {
-            success?: boolean;
-            message?: string;
-            data?: components["schemas"]["CourierPerformanceResponse"][];
             /** Format: date-time */
             timestamp?: string;
         };
@@ -1317,32 +1155,6 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidReportRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Forbidden"];
-            500: components["responses"]["ReportFailure"];
-        };
-    };
-    courierWorkloadReport: {
-        parameters: {
-            query?: {
-                /** @description For a SYSTEM_ADMIN, one district (omit it for the whole island). Ignored for a DISPATCHER, who always gets their own district. */
-                district?: components["parameters"]["ReportDistrict"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Current active orders across known couriers */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiResponseCourierWorkloadReport"];
-                };
-            };
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["ReportFailure"];

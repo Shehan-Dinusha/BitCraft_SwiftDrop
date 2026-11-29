@@ -45,13 +45,6 @@ class SlaMetricsAggregationServiceTest {
     }
 
     @Test
-    void unknownCourierRemainsMissing() {
-        UUID id = UUID.randomUUID();
-        when(reports.couriers(null, id)).thenReturn(List.of());
-        assertThat(service.getCourierPerformance(id, null)).isEmpty();
-    }
-
-    @Test
     void ratesUseCompletedOutcomesAndAreUndefinedWithoutOutcomes() {
         var totals = new AnalyticsReportService.OutcomeTotals(2, 1);
         assertThat(totals.completed()).isEqualTo(3);
