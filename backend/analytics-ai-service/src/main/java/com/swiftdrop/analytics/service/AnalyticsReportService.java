@@ -1,6 +1,5 @@
 package com.swiftdrop.analytics.service;
 
-import com.swiftdrop.analytics.dto.CourierPerformanceResponse;
 import com.swiftdrop.analytics.dto.DistrictKpiResponse;
 import com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause;
 import com.swiftdrop.contracts.enums.DeliveryFailureReason;
@@ -193,29 +192,5 @@ public class AnalyticsReportService {
                 ) facts GROUP BY district ORDER BY district
                 """, (rs, row) -> new DistrictKpiResponse(SriLankanDistrict.valueOf(rs.getString(1)),
                 Math.toIntExact(rs.getLong(2)), null, null, Math.toIntExact(rs.getLong(3)), null, null), start, end, start, end);
-    }
-
-    public List<CourierPerformanceResponse> couriers(SriLankanDistrict district, UUID courierId) {
-        String sql = """
-                SELECT * FROM (
-                    SELECT c.courier_id, c.courier_name, c.last_assignment_at,
-                        (SELECT count(*) FROM analytics_order_couriers a WHERE a.courier_id=c.courier_id) assigned,
-                        coalesce(d.delivered,0) delivered, coalesce(d.failed,0) failed, coalesce(d.active,0) active,
-                        c.district
-                    FROM analytics_couriers c LEFT JOIN (
-                        SELECT courier_id, sum(delivered) delivered, sum(failed) failed, sum(active) active
-                        FROM courier_daily_stats GROUP BY courier_id
-                    ) d USING(courier_id)
-                ) report WHERE 1=1
-                """;
-        var parameters = new ArrayList<Object>();
-        if (district != null) { sql += " AND district=?"; parameters.add(district.name()); }
-        if (courierId != null) { sql += " AND courier_id=?"; parameters.add(courierId); }
-        return jdbc.query(sql + " ORDER BY courier_id", (rs, row) -> new CourierPerformanceResponse(
-                rs.getObject("courier_id", UUID.class), rs.getString("courier_name"),
-                rs.getString("district") == null ? null : SriLankanDistrict.valueOf(rs.getString("district")),
-                Math.toIntExact(rs.getLong("assigned")), Math.toIntExact(rs.getLong("delivered")), Math.toIntExact(rs.getLong("failed")),
-                null, null, null, rs.getLong("active") > 0 ? "BUSY" : "NO_ACTIVE_ORDERS",
-                rs.getTimestamp("last_assignment_at").toInstant()), parameters.toArray());
     }
 }

@@ -1,5 +1,7 @@
 # Part 4: Authorized reporting APIs
 
+> **Removed later:** `GET /api/v1/analytics/couriers/workload`, `GET /api/v1/analytics/couriers` and `GET /api/v1/analytics/couriers/{courierId}` (and their `/api/v1/operational-kpi/...` aliases) were removed once no screen used them. Live courier load is on the dispatch console; courier outcomes for a period are `GET /api/v1/analytics/couriers/results`. The workload query itself remains for `/analytics/kpis`.
+
 Implemented on `Buddhika/feat/reporting-api`. Part 4 exposes Part 3's persisted projections as reporting APIs. It does not add a new projection, migration, chart, or AI provider.
 
 ## What changed and why
