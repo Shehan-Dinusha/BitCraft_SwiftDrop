@@ -358,6 +358,41 @@ paths:
         "403":
           description: The caller's role or district does not allow this
 
+  /api/v1/cash/overview:
+    get:
+      tags:
+        - Cash
+      summary: "SYSTEM_ADMIN: each district's cash and the deposits to confirm"
+      description: >-
+        Cash with couriers, to count, at the hub and waiting for confirmation is as of now; banked and shortages are for 1 to 90 inclusive Colombo dates.
+      operationId: getCashOverview
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Success
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseCashOverviewResponse"
+        "400":
+          description: Missing or invalid dates
+        "401":
+          description: Missing or invalid gateway identity headers
+        "403":
+          description: Only a SYSTEM_ADMIN
+
   /api/v1/cash/handovers/{handoverId}/entries:
     get:
       tags:
@@ -1304,6 +1339,86 @@ components:
           type: string
         data:
           $ref: "#/components/schemas/CashReportResponse"
+        timestamp:
+          type: string
+          format: date-time
+
+    CashOverviewDistrict:
+      type: object
+      description: One district's cash.
+      required:
+        - district
+        - withCouriers
+        - toCount
+        - atHub
+        - toConfirm
+        - banked
+        - shortage
+      properties:
+        district:
+          $ref: "#/components/schemas/SriLankanDistrict"
+        withCouriers:
+          type: number
+          description: Now, with couriers and not handed over.
+        toCount:
+          type: number
+          description: Now, handed over but not counted.
+        atHub:
+          type: number
+          description: Now, counted at the hub and not banked.
+        toConfirm:
+          type: number
+          description: Now, banked and waiting for an admin.
+        banked:
+          type: number
+          description: Deposits made in the period that an admin confirmed.
+        shortage:
+          type: number
+          description: Missing from handovers counted in the period.
+        oldestUnbankedAt:
+          type: [string, "null"]
+          format: date-time
+          description: When the oldest fee not yet banked was collected; null when everything is banked.
+
+    CashOverviewResponse:
+      type: object
+      description: The admin's view of the cash per district, and the deposits waiting for confirmation.
+      required:
+        - from
+        - to
+        - currency
+        - toConfirm
+        - districts
+      properties:
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        currency:
+          type: string
+          example: LKR
+        toConfirm:
+          type: array
+          description: Every deposit waiting for an admin, oldest first.
+          items:
+            $ref: "#/components/schemas/CashDepositResponse"
+        districts:
+          type: array
+          description: Districts with any cash now or any banked or short in the period, A to Z.
+          items:
+            $ref: "#/components/schemas/CashOverviewDistrict"
+
+    ApiResponseCashOverviewResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/CashOverviewResponse"
         timestamp:
           type: string
           format: date-time

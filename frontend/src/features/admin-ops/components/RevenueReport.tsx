@@ -73,7 +73,7 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
       {data && (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Tile
+            <MoneyTile
               label="Revenue"
               amount={data.revenue}
               detail={
@@ -82,12 +82,12 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
                   : `${data.parcels} parcels`
               }
             />
-            <Tile
+            <MoneyTile
               label="Not banked yet"
               amount={notBanked}
               detail={`Couriers ${lkr(data.withCouriers)} · hubs ${lkr(data.toCount + data.atHub)}`}
             />
-            <Tile
+            <MoneyTile
               label="Shortages"
               amount={data.shortage}
               detail={data.excess > 0 ? `${lkr(data.excess)} over` : 'Missing when counted'}
@@ -178,7 +178,16 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
   );
 }
 
-function Tile({ label, amount, detail }: { label: string; amount: number; detail: string }) {
+/** One amount with what it is made of. */
+export function MoneyTile({
+  label,
+  amount,
+  detail
+}: {
+  label: string;
+  amount: number;
+  detail: string;
+}) {
   return (
     <SurfaceCard density="compact" className="rounded-xl shadow-sm">
       <div className="p-2">

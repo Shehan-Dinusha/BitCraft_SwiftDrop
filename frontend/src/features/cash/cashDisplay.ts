@@ -19,6 +19,29 @@ export const cashTime = (iso?: string | null) =>
       })
     : '—';
 
+/** Cash unbanked for longer than this is flagged on the admin's district list. */
+export const STALE_CASH_HOURS = 48;
+
+/**
+ * How long a district's oldest unbanked fee has waited: "5 h", "3 days"; stale past
+ * STALE_CASH_HOURS. Null when everything is banked.
+ */
+export function unbankedAge(
+  since?: string | null,
+  now: Date = new Date()
+): { label: string; stale: boolean } | null {
+  if (!since) return null;
+  const hours = Math.max(0, (now.getTime() - new Date(since).getTime()) / 3_600_000);
+  const days = Math.floor(hours / 24);
+  const label =
+    hours < 1
+      ? 'Under 1 h'
+      : days < 1
+        ? `${Math.floor(hours)} h`
+        : `${days} day${days === 1 ? '' : 's'}`;
+  return { label, stale: hours > STALE_CASH_HOURS };
+}
+
 /** The status pill of a handover; a shortage or excess shows the difference. */
 export function handoverState(handover: CashHandoverResponse): {
   state: CashStateKind;

@@ -7,6 +7,7 @@ import com.swiftdrop.delivery.dto.CashDepositResponse;
 import com.swiftdrop.delivery.dto.CashDeskResponse;
 import com.swiftdrop.delivery.dto.CashEntryResponse;
 import com.swiftdrop.delivery.dto.CashHandoverResponse;
+import com.swiftdrop.delivery.dto.CashOverviewResponse;
 import com.swiftdrop.delivery.dto.CashReportResponse;
 import com.swiftdrop.delivery.dto.CountHandoverRequest;
 import com.swiftdrop.delivery.dto.CourierCashResponse;
@@ -88,6 +89,17 @@ public class CashController {
             @RequestParam(required = false) SriLankanDistrict district,
             HttpServletRequest http) {
         return ApiResponse.success(cashReportService.report(caller(http), from, to, district), "Cash report retrieved");
+    }
+
+    @GetMapping("/overview")
+    @Operation(summary = "SYSTEM_ADMIN: each district's cash and the deposits to confirm",
+            description = "Cash with couriers, to count, at the hub and waiting for confirmation is as of now; banked "
+                    + "and shortages are for 1 to 90 inclusive Colombo dates.")
+    public ApiResponse<CashOverviewResponse> overview(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+            HttpServletRequest http) {
+        return ApiResponse.success(cashReportService.overview(caller(http), from, to), "Cash overview retrieved");
     }
 
     @GetMapping("/handovers/{handoverId}/entries")
