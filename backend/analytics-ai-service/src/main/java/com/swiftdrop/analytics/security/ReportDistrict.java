@@ -17,6 +17,13 @@ public final class ReportDistrict {
     private ReportDistrict() {
     }
 
+    /** For reports only one operational role gets: the admin compares districts, a dispatcher sees couriers. */
+    public static void requireRole(HttpServletRequest request, UserRole role) {
+        if (!role.name().equals(request.getHeader(JwtHeaderConstants.X_USER_ROLE))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Only a " + role.name() + " can read this report");
+        }
+    }
+
     public static SriLankanDistrict of(HttpServletRequest request, SriLankanDistrict requested) {
         if (UserRole.SYSTEM_ADMIN.name().equals(request.getHeader(JwtHeaderConstants.X_USER_ROLE))) {
             return requested;

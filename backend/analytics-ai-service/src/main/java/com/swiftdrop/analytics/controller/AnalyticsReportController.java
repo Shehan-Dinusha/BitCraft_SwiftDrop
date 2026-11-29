@@ -7,6 +7,7 @@ import com.swiftdrop.analytics.security.ReportDistrict;
 import com.swiftdrop.analytics.service.AnalyticsReportService;
 import com.swiftdrop.contracts.dto.ApiResponse;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
+import com.swiftdrop.contracts.enums.UserRole;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -41,6 +42,33 @@ public class AnalyticsReportController {
         return ApiResponse.success(new DeliverySuccessRateResponse(range.from(), range.to(), OrderProjection.REPORTING_ZONE.getId(),
                 totals.delivered(), totals.failed(), totals.completed(), totals.successRatePercent(), totals.failureRatePercent()),
                 "Delivery outcome rates retrieved");
+    }
+
+    @GetMapping("/districts")
+    @Operation(summary = "SYSTEM_ADMIN: every district's orders and outcomes for 1 to 90 inclusive Colombo dates")
+    public ApiResponse<DistrictResultsResponse> districts(@Valid @ModelAttribute @ParameterObject ReportDateRange range,
+            HttpServletRequest request) {
+        ReportDistrict.requireRole(request, UserRole.SYSTEM_ADMIN);
+        var districts = reports.districtResults(range.from(), range.to()).stream()
+                .map(row -> new DistrictResultsResponse.District(row.district(), row.created(),
+                        row.outcomes().delivered(), row.outcomes().failed(), row.outcomes().successRatePercent()))
+                .toList();
+        return ApiResponse.success(new DistrictResultsResponse(range.from(), range.to(),
+                OrderProjection.REPORTING_ZONE.getId(), districts), "District results retrieved");
+    }
+
+    @GetMapping("/couriers/results")
+    @Operation(summary = "DISPATCHER: each courier's outcomes in their district for 1 to 90 inclusive Colombo dates")
+    public ApiResponse<CourierResultsResponse> courierResults(@Valid @ModelAttribute @ParameterObject ReportDateRange range,
+            HttpServletRequest request) {
+        ReportDistrict.requireRole(request, UserRole.DISPATCHER);
+        SriLankanDistrict district = ReportDistrict.of(request, null);
+        var couriers = reports.courierResults(range.from(), range.to(), district).stream()
+                .map(row -> new CourierResultsResponse.Courier(row.courierId(), row.courierName(),
+                        row.outcomes().delivered(), row.outcomes().failed(), row.outcomes().successRatePercent()))
+                .toList();
+        return ApiResponse.success(new CourierResultsResponse(range.from(), range.to(),
+                OrderProjection.REPORTING_ZONE.getId(), district, couriers), "Courier results retrieved");
     }
 
     @GetMapping("/couriers/workload")
