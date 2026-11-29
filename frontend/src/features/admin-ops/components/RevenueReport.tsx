@@ -32,7 +32,10 @@ export interface RevenueReportProps {
   showDistricts: boolean;
 }
 
-/** Revenue and cash for the reporting period, from the cash ledger. */
+/**
+ * Revenue for the reporting period, from the cash ledger. Where the cash is now (with couriers,
+ * at hubs, short) is on the Cash page, not here.
+ */
 export function RevenueReport({ from, to, district, showDistricts }: RevenueReportProps) {
   const userId = useAuthStore((state) => state.user?.id);
   const report = useQuery({
@@ -42,13 +45,12 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
     retry: false
   });
   const { data } = report;
-  const notBanked = data ? data.withCouriers + data.toCount + data.atHub : 0;
 
   return (
     <section aria-labelledby="revenue-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="revenue-heading" className="text-h2 text-primary">
-          Revenue and cash
+          Revenue
         </h2>
         <Link to="/ops/cash" className="text-label text-brand-primary hover:underline">
           Open Cash
@@ -83,15 +85,11 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
               }
             />
             <MoneyTile
-              label="Not banked yet"
-              amount={notBanked}
-              detail={`Couriers ${lkr(data.withCouriers)} · hubs ${lkr(data.toCount + data.atHub)}`}
+              label="Average fee"
+              amount={data.parcels ? (data.revenue + data.refunds) / data.parcels : 0}
+              detail="Per parcel picked up"
             />
-            <MoneyTile
-              label="Shortages"
-              amount={data.shortage}
-              detail={data.excess > 0 ? `${lkr(data.excess)} over` : 'Missing when counted'}
-            />
+            <MoneyTile label="Refunds" amount={data.refunds} detail="Lost or damaged parcels" />
           </div>
 
           <SurfaceCard density="compact" className="rounded-xl shadow-sm">

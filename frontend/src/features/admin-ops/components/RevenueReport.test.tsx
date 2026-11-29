@@ -47,13 +47,15 @@ describe('RevenueReport', () => {
     );
   });
 
-  it('keeps revenue and cash not banked apart', async () => {
+  it('shows revenue, the average fee and refunds, and leaves cash on hand to the Cash page', async () => {
     vi.spyOn(cashApi, 'report').mockResolvedValue(report);
     show(true);
 
     expect(await screen.findByText('3 parcels, less LKR 350.00 refunded')).toBeInTheDocument();
-    expect(screen.getByText('LKR 3,800.00')).toBeInTheDocument();
-    expect(screen.getByText('Couriers LKR 2,850.00 · hubs LKR 950.00')).toBeInTheDocument();
+    // Fees collected 770 + 350 over 3 parcels.
+    expect(screen.getByText('LKR 373.33')).toBeInTheDocument();
+    expect(screen.queryByText('Not banked yet')).not.toBeInTheDocument();
+    expect(screen.queryByText('Shortages')).not.toBeInTheDocument();
     expect(screen.getByRole('row', { name: /Kandy/ })).toHaveTextContent('1');
   });
 
