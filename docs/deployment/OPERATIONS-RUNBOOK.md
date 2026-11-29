@@ -182,6 +182,21 @@ Put it under `secrets:` in `values-secrets.yaml` as `webhook: { secretKeyring: '
 
 Steps 1 and 2 are separate deploys so that during a rolling update an old pod never meets a secret encrypted with a key it does not have. The service refuses to start if a stored secret uses a key id that is not in the keyring, so removing a key too early fails the deploy instead of breaking webhooks.
 
+## Webhook delivery metrics
+
+webhook-resiliency-service exposes `/actuator/metrics` inside the cluster only (the gateway routes `/api/v1/webhooks/**` alone, the ingress has no `/actuator` path, and the NetworkPolicy admits only the gateway). Read it through a port-forward:
+
+```bash
+kubectl port-forward -n swiftdrop-apps deploy/webhook-resiliency-service 18087:8080 &
+curl -s localhost:18087/actuator/metrics/webhook.delivery.dead            # deliveries that failed for good
+curl -s localhost:18087/actuator/metrics/webhook.delivery.due             # claimable now
+curl -s localhost:18087/actuator/metrics/webhook.delivery.due.oldest.age  # seconds the oldest has waited
+curl -s "localhost:18087/actuator/metrics/webhook.delivery.attempts?tag=outcome:retry"
+```
+
+- A port-forward reaches **one** pod. Counters (`webhook.delivery.attempts`, `webhook.delivery.latency`) are that pod's since it started; the gauges (`due`, `due.oldest.age`, `webhook.inbound.awaiting.merchant`, `dead`) come from the database, so every pod reports the same values (refreshed every 15 s).
+- A `due.oldest.age` that keeps growing means the worker is not keeping up or is stuck (check the pod logs for `Delivery poll failed`); a rising `dead` means merchants' endpoints are failing (they see and replay them under Failed events); a growing `awaiting.merchant` means status events arrive whose `order.created` never came.
+
 ## When something goes wrong
 
 Start with two commands. They answer most questions:

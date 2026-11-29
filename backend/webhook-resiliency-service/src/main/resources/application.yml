@@ -50,6 +50,10 @@ webhook:
     keyring: ${WEBHOOK_SECRET_KEYRING:}
     # Secrets still under an older key are moved to the active key at startup and this often (rolling updates).
     reencrypt-interval: 10m
+  metrics:
+    # Step 16: the backlog gauges (due, oldest due age, AWAITING_MERCHANT, DEAD) share one database query, run at
+    # most this often however often /actuator/metrics is scraped.
+    backlog-refresh: 15s
   delivery:
     # D1: attempt 1 is immediate; these are the delays before attempts 2, 3 and 4 (4 attempts in total), each with
     # ±jitter-ratio random jitter. After the last failed attempt the delivery is DEAD.
@@ -71,7 +75,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # metrics (Step 16): webhook.delivery.* and webhook.inbound.* meters. Reachable only inside the cluster or
+        # through kubectl port-forward: the gateway routes /api/v1/webhooks/** only, the ingress has no /actuator
+        # path, and the NetworkPolicy admits only the gateway. env, configprops and the like stay unexposed.
+        include: health,info,metrics
 springdoc:
   api-docs:
     version: OPENAPI_3_1

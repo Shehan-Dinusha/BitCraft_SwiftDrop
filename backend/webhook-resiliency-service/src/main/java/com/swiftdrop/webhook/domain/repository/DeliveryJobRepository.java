@@ -42,6 +42,29 @@ public class DeliveryJobRepository {
             rs.getString("lease_owner"),
             rs.getTimestamp("lease_expires_at").toInstant());
 
+    /**
+     * The rows the worker may claim now ({@code d}: delivery, {@code e}: endpoint, {@code ev}: its event). Shared by
+     * {@link #claimDue} and the backlog gauges, so the metrics count exactly what the worker would take.
+     */
+    private static final String CLAIMABLE = """
+                    FROM webhook_deliveries d
+                    JOIN webhook_endpoints e ON e.endpoint_id = d.endpoint_id AND e.merchant_id = d.merchant_id
+                    JOIN inbound_events ev ON ev.event_id = d.inbound_event_id
+                    WHERE d.status IN ('PENDING', 'RETRY')
+                      AND d.next_attempt_at <= now()
+                      AND d.attempt_count < :maxAttempts
+                      AND e.is_active
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM webhook_deliveries o
+                          JOIN inbound_events oev ON oev.event_id = o.inbound_event_id
+                          WHERE o.endpoint_id = d.endpoint_id
+                            AND oev.order_id = ev.order_id
+                            AND o.status IN ('PENDING', 'RETRY', 'IN_FLIGHT')
+                            AND (oev.occurred_at, o.created_at, o.delivery_id)
+                                < (ev.occurred_at, d.created_at, d.delivery_id))
+            """;
+
     private final NamedParameterJdbcTemplate jdbc;
 
     public DeliveryJobRepository(NamedParameterJdbcTemplate jdbc) {
@@ -75,22 +98,7 @@ public class DeliveryJobRepository {
         return jdbc.query("""
                 WITH due AS (
                     SELECT d.delivery_id, ev.event_type
-                    FROM webhook_deliveries d
-                    JOIN webhook_endpoints e ON e.endpoint_id = d.endpoint_id AND e.merchant_id = d.merchant_id
-                    JOIN inbound_events ev ON ev.event_id = d.inbound_event_id
-                    WHERE d.status IN ('PENDING', 'RETRY')
-                      AND d.next_attempt_at <= now()
-                      AND d.attempt_count < :maxAttempts
-                      AND e.is_active
-                      AND NOT EXISTS (
-                          SELECT 1
-                          FROM webhook_deliveries o
-                          JOIN inbound_events oev ON oev.event_id = o.inbound_event_id
-                          WHERE o.endpoint_id = d.endpoint_id
-                            AND oev.order_id = ev.order_id
-                            AND o.status IN ('PENDING', 'RETRY', 'IN_FLIGHT')
-                            AND (oev.occurred_at, o.created_at, o.delivery_id)
-                                < (ev.occurred_at, d.created_at, d.delivery_id))
+                """ + CLAIMABLE + """
                     ORDER BY d.next_attempt_at, d.created_at, d.delivery_id
                     LIMIT :limit
                     FOR UPDATE OF d SKIP LOCKED
@@ -216,6 +224,29 @@ public class DeliveryJobRepository {
                         NULL, :errorMessage, :errorClass, :latencyMs,
                         :attemptedAt)
                 """, params);
+    }
+
+    /** Delivery backlog for the gauges, in one read-only query (no locks). */
+    public record BacklogSnapshot(long due, double oldestDueSeconds, long awaitingMerchant, long dead) {
+    }
+
+    /**
+     * Counts for the delivery gauges: claimable now (the {@link #claimDue} rules: due, under the attempt limit, active
+     * endpoint, not behind an older active job of the same endpoint and order), seconds since the oldest of those
+     * became due (0 when none), AWAITING_MERCHANT inbound events and DEAD deliveries.
+     */
+    public BacklogSnapshot backlogSnapshot(int maxAttempts) {
+        return jdbc.queryForObject("""
+                WITH claimable AS (
+                    SELECT d.next_attempt_at
+                """ + CLAIMABLE + """
+                )
+                SELECT (SELECT count(*) FROM claimable) AS due,
+                       (SELECT COALESCE(EXTRACT(EPOCH FROM (now() - min(next_attempt_at))), 0) FROM claimable) AS oldest,
+                       (SELECT count(*) FROM inbound_events WHERE processing_status = 'AWAITING_MERCHANT') AS awaiting,
+                       (SELECT count(*) FROM webhook_deliveries WHERE status = 'DEAD') AS dead
+                """, new MapSqlParameterSource("maxAttempts", maxAttempts), (rs, i) -> new BacklogSnapshot(
+                rs.getLong("due"), Math.max(0, rs.getDouble("oldest")), rs.getLong("awaiting"), rs.getLong("dead")));
     }
 
     /**

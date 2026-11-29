@@ -21,4 +21,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # metrics (Step 16): webhook.delivery.* and webhook.inbound.* meters. Reachable only inside the cluster or
+        # through kubectl port-forward: the gateway routes /api/v1/webhooks/** only, the ingress has no /actuator
+        # path, and the NetworkPolicy admits only the gateway. env, configprops and the like stay unexposed.
+        include: health,info,metrics

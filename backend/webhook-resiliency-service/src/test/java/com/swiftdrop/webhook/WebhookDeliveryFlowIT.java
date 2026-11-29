@@ -124,6 +124,20 @@ class WebhookDeliveryFlowIT {
     @Autowired
     private JdbcTemplate jdbc;
 
+    @Autowired
+    private io.micrometer.core.instrument.MeterRegistry meters;
+
+    private double succeededAttempts() {
+        var counter = meters.find(com.swiftdrop.webhook.delivery.DeliveryMetrics.ATTEMPTS)
+                .tag("outcome", "succeeded").tag("errorClass", "none").counter();
+        return counter == null ? 0 : counter.count();
+    }
+
+    private long succeededTimings() {
+        var timer = meters.find(com.swiftdrop.webhook.delivery.DeliveryMetrics.LATENCY).tag("outcome", "succeeded").timer();
+        return timer == null ? 0 : timer.count();
+    }
+
     private final UUID merchant = UUID.randomUUID();
     private final UUID stranger = UUID.randomUUID();
 
@@ -141,6 +155,8 @@ class WebhookDeliveryFlowIT {
         JsonNode created = register();
         String secret = created.get("signingSecret").asText();
         UUID order = order(merchant);
+        double attemptsBefore = succeededAttempts();
+        long timingsBefore = succeededTimings();
 
         ParcelStatusChangedEvent event = status(order);
         publish(event);
@@ -171,6 +187,17 @@ class WebhookDeliveryFlowIT {
 
         await().atMost(WAIT).untilAsserted(() -> assertThat(deliveries("SUCCEEDED")).isEqualTo(1));
         assertThat(received).hasSize(1);
+        // Step 16: the one delivery is counted and timed exactly once, despite the duplicate message.
+        await().atMost(WAIT).untilAsserted(() -> assertThat(succeededAttempts() - attemptsBefore).isEqualTo(1));
+        assertThat(succeededTimings() - timingsBefore).isEqualTo(1);
+        MvcResult metric = mockMvc.perform(get("/actuator/metrics/" + com.swiftdrop.webhook.delivery.DeliveryMetrics.ATTEMPTS)
+                .param("tag", "outcome:succeeded")).andReturn();
+        assertThat(metric.getResponse().getStatus()).isEqualTo(200);
+        assertThat(json.readTree(metric.getResponse().getContentAsString()).at("/measurements/0/value").asDouble())
+                .isGreaterThanOrEqualTo(1);
+        assertThat(mockMvc.perform(get("/actuator/metrics/" + com.swiftdrop.webhook.delivery.DeliveryMetrics.DUE))
+                .andReturn().getResponse().getStatus()).isEqualTo(200);
+        assertThat(mockMvc.perform(get("/actuator/env")).andReturn().getResponse().getStatus()).isEqualTo(404);
         String endpoint = created.at("/endpoint/endpointId").asText();
         assertThat(ok(get("/api/v1/webhooks/subscriptions/" + endpoint + "/attempts"), merchant)).singleElement()
                 .satisfies(row -> assertThat(row.get("httpStatusCode").asInt()).isEqualTo(200));
