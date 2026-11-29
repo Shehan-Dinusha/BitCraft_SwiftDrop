@@ -9,6 +9,8 @@ export type CashDepositResponse = Schemas['CashDepositResponse'];
 export type CashHoldingResponse = Schemas['CashHoldingResponse'];
 export type CashDeskResponse = Schemas['CashDeskResponse'];
 export type CashReportResponse = Schemas['CashReportResponse'];
+export type CashOverviewResponse = Schemas['CashOverviewResponse'];
+export type CashOverviewDistrict = Schemas['CashOverviewDistrict'];
 export type MerchantPaymentResponse = Schemas['MerchantPaymentResponse'];
 export type SriLankanDistrict = Schemas['SriLankanDistrict'];
 
@@ -28,6 +30,9 @@ export const cashApi = {
     get<CashEntryResponse[]>(`/v1/cash/handovers/${handoverId}/entries`),
   report: (from: string, to: string, district?: SriLankanDistrict) =>
     get<CashReportResponse>('/v1/cash/report', district ? { from, to, district } : { from, to }),
+  /** SYSTEM_ADMIN only: each district's cash, and the deposits to confirm. */
+  overview: (from: string, to: string) =>
+    get<CashOverviewResponse>('/v1/cash/overview', { from, to }),
   count: (handoverId: string, body: Schemas['CountHandoverRequest']) =>
     post<CashHandoverResponse>(`/v1/cash/handovers/${handoverId}/count`, body),
   deposit: (body: Schemas['CreateDepositRequest']) =>

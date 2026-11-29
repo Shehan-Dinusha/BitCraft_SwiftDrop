@@ -244,6 +244,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/cash/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * SYSTEM_ADMIN: each district's cash and the deposits to confirm
+         * @description Cash with couriers, to count, at the hub and waiting for confirmation is as of now; banked and shortages are for 1 to 90 inclusive Colombo dates.
+         */
+        get: operations["getCashOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cash/handovers/{handoverId}/entries": {
         parameters: {
             query?: never;
@@ -733,6 +753,47 @@ export interface components {
             success?: boolean;
             message?: string;
             data?: components["schemas"]["CashReportResponse"];
+            /** Format: date-time */
+            timestamp?: string;
+        };
+        /** @description One district's cash. */
+        CashOverviewDistrict: {
+            district: components["schemas"]["SriLankanDistrict"];
+            /** @description Now, with couriers and not handed over. */
+            withCouriers: number;
+            /** @description Now, handed over but not counted. */
+            toCount: number;
+            /** @description Now, counted at the hub and not banked. */
+            atHub: number;
+            /** @description Now, banked and waiting for an admin. */
+            toConfirm: number;
+            /** @description Deposits made in the period that an admin confirmed. */
+            banked: number;
+            /** @description Missing from handovers counted in the period. */
+            shortage: number;
+            /**
+             * Format: date-time
+             * @description When the oldest fee not yet banked was collected; null when everything is banked.
+             */
+            oldestUnbankedAt?: string | null;
+        };
+        /** @description The admin's view of the cash per district, and the deposits waiting for confirmation. */
+        CashOverviewResponse: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @example LKR */
+            currency: string;
+            /** @description Every deposit waiting for an admin, oldest first. */
+            toConfirm: components["schemas"]["CashDepositResponse"][];
+            /** @description Districts with any cash now or any banked or short in the period, A to Z. */
+            districts: components["schemas"]["CashOverviewDistrict"][];
+        };
+        ApiResponseCashOverviewResponse: {
+            success?: boolean;
+            message?: string;
+            data?: components["schemas"]["CashOverviewResponse"];
             /** Format: date-time */
             timestamp?: string;
         };
@@ -1347,6 +1408,50 @@ export interface operations {
                 content?: never;
             };
             /** @description The caller's role or district does not allow this */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getCashOverview: {
+        parameters: {
+            query: {
+                from: string;
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Success */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCashOverviewResponse"];
+                };
+            };
+            /** @description Missing or invalid dates */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid gateway identity headers */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Only a SYSTEM_ADMIN */
             403: {
                 headers: {
                     [name: string]: unknown;

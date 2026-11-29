@@ -4,6 +4,10 @@ import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import com.swiftdrop.contracts.enums.UserRole;
 import com.swiftdrop.contracts.security.CallerContext;
 import com.swiftdrop.contracts.security.ForbiddenException;
+import com.swiftdrop.delivery.domain.enums.CashDepositStatus;
+import com.swiftdrop.delivery.domain.repository.CashDepositRepository;
+import com.swiftdrop.delivery.dto.CashDepositResponse;
+import com.swiftdrop.delivery.dto.CashOverviewResponse;
 import com.swiftdrop.delivery.dto.CashReportResponse;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -38,9 +42,11 @@ public class CashReportService {
     private static final String PARCELS = "COUNT(*) FILTER (WHERE entry_type = 'COLLECTION')";
 
     private final NamedParameterJdbcTemplate jdbc;
+    private final CashDepositRepository depositRepository;
 
-    public CashReportService(NamedParameterJdbcTemplate jdbc) {
+    public CashReportService(NamedParameterJdbcTemplate jdbc, CashDepositRepository depositRepository) {
         this.jdbc = jdbc;
+        this.depositRepository = depositRepository;
     }
 
     @Transactional(readOnly = true)
@@ -50,12 +56,7 @@ public class CashReportService {
         if (district == null && caller.role() == UserRole.DISPATCHER) {
             throw new ForbiddenException("Your account has no district");
         }
-        if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
-            throw new IllegalArgumentException("Provide a date range of 1 to " + MAX_DAYS + " days");
-        }
-        MapSqlParameterSource params = new MapSqlParameterSource()
-                .addValue("from", startOf(from))
-                .addValue("to", startOf(to.plusDays(1)))
+        MapSqlParameterSource params = period(from, to)
                 .addValue("zone", ZONE.getId())
                 .addValue("district", district == null ? null : district.name(), Types.VARCHAR);
 
@@ -84,6 +85,72 @@ public class CashReportService {
                 amount("SELECT COALESCE(SUM(amount), 0) FROM cash_deposits WHERE status = 'SUBMITTED'" + IN_DISTRICT, params),
                 days(from, to, params),
                 districts(params));
+    }
+
+    /**
+     * Where each district's cash is now, what it banked in the period, and the deposits an admin has to
+     * confirm. Only for a SYSTEM_ADMIN: a dispatcher has the desk of their own district.
+     */
+    @Transactional(readOnly = true)
+    public CashOverviewResponse overview(CallerContext caller, LocalDate from, LocalDate to) {
+        caller.requireRole(UserRole.SYSTEM_ADMIN);
+        List<CashOverviewResponse.District> districts = jdbc.query("""
+                SELECT district,
+                       SUM(with_couriers) AS with_couriers, SUM(to_count) AS to_count, SUM(at_hub) AS at_hub,
+                       SUM(to_confirm) AS to_confirm, SUM(banked) AS banked, SUM(shortage) AS shortage,
+                       MIN(unbanked_since) AS unbanked_since
+                FROM (SELECT district, amount AS with_couriers, 0 AS to_count, 0 AS at_hub, 0 AS to_confirm,
+                             0 AS banked, 0 AS shortage, CAST(NULL AS timestamptz) AS unbanked_since
+                      FROM cash_entries WHERE entry_type = 'COLLECTION' AND handover_id IS NULL
+                      UNION ALL
+                      SELECT district, 0, expected_amount, 0, 0, 0, 0, NULL
+                      FROM cash_handovers WHERE status = 'SUBMITTED'
+                      UNION ALL
+                      SELECT district, 0, 0, counted_amount, 0, 0, 0, NULL
+                      FROM cash_handovers WHERE status = 'COUNTED' AND deposit_id IS NULL
+                      UNION ALL
+                      SELECT district, 0, 0, -amount, 0, 0, 0, NULL
+                      FROM cash_entries WHERE entry_type = 'REFUND' AND deposit_id IS NULL
+                      UNION ALL
+                      SELECT district, 0, 0, 0, amount, 0, 0, NULL
+                      FROM cash_deposits WHERE status = 'SUBMITTED'
+                      UNION ALL
+                      SELECT district, 0, 0, 0, 0, amount, 0, NULL
+                      FROM cash_deposits
+                      WHERE status = 'CONFIRMED' AND deposited_at >= :from AND deposited_at < :to
+                      UNION ALL
+                      SELECT district, 0, 0, 0, 0, 0, GREATEST(expected_amount - counted_amount, 0), NULL
+                      FROM cash_handovers WHERE counted_at >= :from AND counted_at < :to
+                      UNION ALL
+                      SELECT e.district, 0, 0, 0, 0, 0, 0, e.recorded_at
+                      FROM cash_entries e LEFT JOIN cash_handovers h ON h.handover_id = e.handover_id
+                      WHERE e.entry_type = 'COLLECTION' AND h.deposit_id IS NULL) AS cash
+                WHERE district IS NOT NULL
+                GROUP BY district
+                HAVING SUM(with_couriers) <> 0 OR SUM(to_count) <> 0 OR SUM(at_hub) <> 0 OR SUM(to_confirm) <> 0
+                    OR SUM(banked) <> 0 OR SUM(shortage) <> 0
+                ORDER BY district
+                """, period(from, to),
+                (rs, row) -> {
+                    OffsetDateTime since = rs.getObject("unbanked_since", OffsetDateTime.class);
+                    return new CashOverviewResponse.District(SriLankanDistrict.valueOf(rs.getString("district")),
+                            rs.getBigDecimal("with_couriers"), rs.getBigDecimal("to_count"), rs.getBigDecimal("at_hub"),
+                            rs.getBigDecimal("to_confirm"), rs.getBigDecimal("banked"), rs.getBigDecimal("shortage"),
+                            since == null ? null : since.toInstant());
+                });
+        return new CashOverviewResponse(from, to, "LKR",
+                depositRepository.findByStatusOrderByDepositedAtAsc(CashDepositStatus.SUBMITTED).stream()
+                        .map(CashDepositResponse::of).toList(),
+                districts);
+    }
+
+    private static MapSqlParameterSource period(LocalDate from, LocalDate to) {
+        if (to.isBefore(from) || ChronoUnit.DAYS.between(from, to) >= MAX_DAYS) {
+            throw new IllegalArgumentException("Provide a date range of 1 to " + MAX_DAYS + " days");
+        }
+        return new MapSqlParameterSource()
+                .addValue("from", startOf(from))
+                .addValue("to", startOf(to.plusDays(1)));
     }
 
     private List<CashReportResponse.Day> days(LocalDate from, LocalDate to, MapSqlParameterSource params) {

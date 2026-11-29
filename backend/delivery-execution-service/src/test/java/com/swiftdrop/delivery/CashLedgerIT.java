@@ -342,6 +342,56 @@ class CashLedgerIT {
         status(send(get("/api/v1/cash/report"), admin), 400);
     }
 
+    @Test
+    @DisplayName("The admin overview: each district's cash now, banked and short in the period, deposits to confirm")
+    void overview() throws Exception {
+        // Colombo: 350 counted 300 and banked, 420 counted and banked but not confirmed, 500 at the hub, 650 to count.
+        String first = handOver("350.00");
+        ok(count(first, dispatcher, "300.00", "50 missing"), 200);
+        String confirmed = ok(deposit(dispatcher, "300.00"), 201).at("/data/depositId").asText();
+        ok(post("/api/v1/cash/deposits/" + confirmed + "/confirm"), admin, 200);
+        ok(count(handOver("420.00"), dispatcher, "420.00", null), 200);
+        String waiting = ok(deposit(dispatcher, "420.00"), 201).at("/data/depositId").asText();
+        ok(count(handOver("500.00"), dispatcher, "500.00", null), 200);
+        handOver("650.00");
+        jdbc.update("UPDATE cash_entries SET recorded_at = '2026-11-20T03:00:00Z' WHERE amount = 500");
+        // Kandy: one courier still holds 700.
+        DeliverySession kandyJob = job(kandyCourier, SriLankanDistrict.KANDY, SriLankanDistrict.KANDY, "700.00");
+        ok(step(kandyJob, kandyCourier, "PICKED_UP", "700"), 200);
+
+        java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Colombo"));
+        JsonNode overview = ok(get("/api/v1/cash/overview?from=" + today.minusDays(6) + "&to=" + today), admin, 200)
+                .get("data");
+
+        assertThat(overview.get("toConfirm")).hasSize(1);
+        assertThat(overview.at("/toConfirm/0/depositId").asText()).isEqualTo(waiting);
+        assertThat(overview.get("districts")).hasSize(2);
+        JsonNode colombo = overview.at("/districts/0");
+        assertThat(colombo.get("district").asText()).isEqualTo("COLOMBO");
+        assertMoney(colombo, "withCouriers", "0");
+        assertMoney(colombo, "toCount", "650");
+        assertMoney(colombo, "atHub", "500");
+        assertMoney(colombo, "toConfirm", "420");
+        assertMoney(colombo, "banked", "300");
+        assertMoney(colombo, "shortage", "50");
+        assertThat(java.time.Instant.parse(colombo.get("oldestUnbankedAt").asText()))
+                .isEqualTo(java.time.Instant.parse("2026-11-20T03:00:00Z"));
+        JsonNode kandy = overview.at("/districts/1");
+        assertThat(kandy.get("district").asText()).isEqualTo("KANDY");
+        assertMoney(kandy, "withCouriers", "700");
+        assertThat(kandy.get("oldestUnbankedAt").isNull()).isFalse();
+
+        // Banked and shortages follow the period; cash on hand does not.
+        JsonNode past = ok(get("/api/v1/cash/overview?from=2026-01-01&to=2026-01-31"), admin, 200).get("data");
+        assertMoney(past.at("/districts/0"), "banked", "0");
+        assertMoney(past.at("/districts/0"), "shortage", "0");
+        assertMoney(past.at("/districts/0"), "atHub", "500");
+
+        status(send(get("/api/v1/cash/overview?from=" + today + "&to=" + today), dispatcher), 403);
+        status(send(get("/api/v1/cash/overview?from=" + today + "&to=" + today), courier), 403);
+        status(send(get("/api/v1/cash/overview?from=2026-01-01&to=2026-11-01"), admin), 400);
+    }
+
     private static void assertMoney(JsonNode report, String field, String amount) {
         assertThat(report.get(field).decimalValue()).as(field).isEqualByComparingTo(amount);
     }

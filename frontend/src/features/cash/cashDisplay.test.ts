@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CashHandoverResponse } from '@/services/api/cashApi';
-import { handoverState, lkr, parseAmount } from './cashDisplay';
+import { handoverState, lkr, parseAmount, unbankedAge } from './cashDisplay';
 
 const handover = (over: Partial<CashHandoverResponse>) =>
   ({ status: 'COUNTED', expectedAmount: 770, ...over }) as CashHandoverResponse;
@@ -27,5 +27,14 @@ describe('cashDisplay', () => {
 
   it('formats amounts with two decimals', () => {
     expect(lkr(1340)).toBe('LKR 1,340.00');
+  });
+
+  it('says how long the oldest unbanked fee has waited, stale after two days', () => {
+    const now = new Date('2026-11-29T12:00:00Z');
+    expect(unbankedAge(null, now)).toBeNull();
+    expect(unbankedAge('2026-11-29T11:30:00Z', now)).toEqual({ label: 'Under 1 h', stale: false });
+    expect(unbankedAge('2026-11-29T07:00:00Z', now)).toEqual({ label: '5 h', stale: false });
+    expect(unbankedAge('2026-11-28T10:00:00Z', now)).toEqual({ label: '1 day', stale: false });
+    expect(unbankedAge('2026-11-27T11:00:00Z', now)).toEqual({ label: '2 days', stale: true });
   });
 });
