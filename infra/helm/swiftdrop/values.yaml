@@ -116,8 +116,8 @@ secrets:
   # Keyring that encrypts merchant webhook signing secrets at rest (AES-256-GCM), given to
   # webhook-resiliency-service as WEBHOOK_SECRET_KEYRING. One line of JSON, kept as a string:
   #   '{"activeKeyId":"v1","keys":{"v1":"<standard Base64 of 32 random bytes>"}}'
-  # scripts/generate-helm-secrets.sh creates it. When set, the chart refuses to render a malformed keyring.
-  # Optional until the service starts encrypting; from then on the service refuses to start without it.
+  # scripts/generate-helm-secrets.sh creates it. Required while webhook-resiliency-service is enabled: the chart
+  # refuses to render without it or with a malformed one, and the service refuses to start without a valid one.
   # Rotation: docs/deployment/OPERATIONS-RUNBOOK.md ("Webhook secret keyring").
   webhook:
     secretKeyring: ""
@@ -387,8 +387,8 @@ services:
     networkPolicy:
       allowFromServices: [api-gateway]
     secretEnv:
-      # Optional until the service encrypts signing secrets (secrets.webhook.secretKeyring).
-      - { name: WEBHOOK_SECRET_KEYRING, secretName: webhook-secret-keyring, key: keyring, optional: true }
+      # Required: the service encrypts merchant signing secrets with it (secrets.webhook.secretKeyring).
+      - { name: WEBHOOK_SECRET_KEYRING, secretName: webhook-secret-keyring, key: keyring, optional: false }
 
   notification-service:
     enabled: true

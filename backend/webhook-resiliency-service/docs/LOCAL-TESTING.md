@@ -162,18 +162,19 @@ docker run --rm -v "${PWD}\backend:/workspace" -v "$env:USERPROFILE\.m2:/root/.m
 ### 2.2a Secret keyring (required since Step 15)
 
 The service encrypts every merchant signing secret at rest (AES-256-GCM) and **refuses to start** without a valid
-`WEBHOOK_SECRET_KEYRING`. Compose passes it from your local `.env`; there is no default or generated key.
+`WEBHOOK_SECRET_KEYRING`. Compose passes it from your local `.env`; the service itself has no default key.
+
+`.env.example` carries a **shared development-only keyring**, so every team member's local setup can read the
+same local data. Copy its `WEBHOOK_SECRET_KEYRING` line into your `.env` (one line, single-quoted), then rebuild.
+That key is public to everyone with the repository: it protects nothing and must never be used for staging,
+production or real merchant data (AKS gets its own keyring, see the runbook).
+
+To use a private key instead (it then has to stay yours, see below):
 
 ```powershell
 # repo root (Git Bash prints it; openssl ships with Git for Windows)
 bash scripts/generate-webhook-keyring.sh
-# → {"activeKeyId":"v1","keys":{"v1":"<base64>"}}
-```
-
-Put the output in `.env` on one line, single-quoted, then rebuild:
-
-```text
-WEBHOOK_SECRET_KEYRING='{"activeKeyId":"v1","keys":{"v1":"<base64>"}}'
+# → {"activeKeyId":"v1","keys":{"v1":"<base64>"}}  →  WEBHOOK_SECRET_KEYRING='<that line>' in .env
 ```
 
 - **Keep that value.** On its first start with Step 15 the service encrypts the local database's existing plaintext

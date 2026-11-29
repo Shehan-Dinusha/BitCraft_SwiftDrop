@@ -170,13 +170,14 @@ Backups taken **before** the release that ships encryption contain plaintext sig
 bash scripts/generate-webhook-keyring.sh     # prints {"activeKeyId":"v1","keys":{"v1":"..."}}
 ```
 
-Put it under `secrets:` in `values-secrets.yaml` as `webhook: { secretKeyring: '<output>' }` (single quotes), then `gh secret set HELM_SECRETS_VALUES --env production < infra/helm/swiftdrop/values-secrets.yaml` and deploy with `target_service` = `none`. Do this before the release that starts encrypting secrets.
+Put it under `secrets:` in `values-secrets.yaml` as `webhook: { secretKeyring: '<output>' }` (single quotes), then `gh secret set HELM_SECRETS_VALUES --env production < infra/helm/swiftdrop/values-secrets.yaml` and deploy with `target_service` = `none`. The chart now **requires** it while webhook-resiliency-service is enabled (`helm template` fails with "secrets.webhook.secretKeyring is required ...", and the pod's `WEBHOOK_SECRET_KEYRING` is no longer optional), so every deploy, of any component, fails until the live `HELM_SECRETS_VALUES` has a keyring. Never use the shared development keyring from `.env.example` here.
 
 **Rotating the key.** Every step is an edit to `values-secrets.yaml`, then `gh secret set HELM_SECRETS_VALUES ...` and a deploy with `none`. A change to any secret restarts the pods.
 
 1. Add the new key without making it active: `bash scripts/generate-webhook-keyring.sh --key` prints one key; add it to `keys` as `v2`. Deploy.
 2. Set `activeKeyId` to `v2`. Deploy. New secrets now use `v2`.
 3. Re-encryption is automatic: at every start, and every 10 minutes (`webhook.secrets.reencrypt-interval`), the service moves each secret still under an older key to the active key. The plaintext secret never changes, and each row is swapped on its own, so a restart half-way is harmless. Check that nothing still uses `v1`: the startup log line ends with `0 still under other keys`, or run `SELECT secret_key_id, count(*) FROM webhook_endpoints GROUP BY 1;` against the webhook database. A row the service cannot decrypt is logged as `Webhook signing secret of endpoint <id> (key v1) cannot be decrypted` and left as it is: investigate it before step 4.
+   Run the SQL check **after step 2's rollout has finished and at least one re-encryption interval later** (or after `kubectl rollout restart deploy/webhook-resiliency-service -n swiftdrop-apps`), not from the first startup log line: during the rollout an old pod, whose active key is still `v1`, can move secrets back to `v1`, and an endpoint edit saved at the same moment as a re-encryption can do the same. Either way the secret stays readable and the next pass moves it again; if one is still on `v1` when you do step 4, the new pods refuse to start and the old ones keep serving, so put `v1` back, wait, and check again.
 4. Remove `v1` from `keys`. Deploy.
 
 Steps 1 and 2 are separate deploys so that during a rolling update an old pod never meets a secret encrypted with a key it does not have. The service refuses to start if a stored secret uses a key id that is not in the keyring, so removing a key too early fails the deploy instead of breaking webhooks.
