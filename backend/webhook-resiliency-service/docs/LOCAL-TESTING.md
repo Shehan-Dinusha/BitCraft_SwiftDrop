@@ -314,6 +314,9 @@ Invoke-RestMethod "$Wh/subscriptions" -Headers $AsMerchant                      
 Invoke-RestMethod -Method Post "$Wh/subscriptions/$EndpointId/test" -Headers $AsMerchant     # Test Ping
 Invoke-RestMethod "$Wh/subscriptions/$EndpointId/attempts" -Headers $AsMerchant              # attempts (pings + deliveries)
 Invoke-RestMethod -Method Patch "$Wh/subscriptions/$EndpointId/status?active=false" -Headers $AsMerchant   # pause
+Invoke-RestMethod "$Wh/deliveries?size=20&page=0" -Headers $AsMerchant                      # every delivery, newest first (paged)
+Invoke-RestMethod "$Wh/deliveries?status=RETRY" -Headers $AsMerchant                        # filters: status, endpointId, orderId
+Invoke-RestMethod "$Wh/deliveries/<deliveryId>" -Headers $AsMerchant                        # one delivery + its attempts (404 for another merchant's)
 Invoke-RestMethod "$Wh/deliveries/failed" -Headers $AsMerchant                               # DEAD deliveries
 Invoke-RestMethod -Method Post "$Wh/deliveries/failed/<deliveryId>/replay" -Headers $AsMerchant   # 202
 Invoke-RestMethod -Method Post "$Wh/deliveries/failed/replay" -Headers $AsMerchant           # replay all, returns a count
@@ -327,7 +330,8 @@ For the local mock use `targetUrl = 'http://host.docker.internal:9090/hook'` (al
 the Vite dev server sends `/api/v1/webhooks/**` straight to `localhost:8087` with the fixed identity
 `X-User-Role: MERCHANT`, `X-Merchant-Id: 00000000-0000-4000-8000-0000000000a1`. It matches the console route
 `/merchant/webhooks`, which is MERCHANT-only since PR #179. Open http://localhost:5173/merchant/webhooks: endpoints,
-Test Ping, the attempts dialog, event checkboxes and the **Failed events** table with Replay / Replay all.
+Test Ping, the attempts dialog, event checkboxes, the **Delivery history** table (status filter, pages of 20,
+an Attempts drawer per delivery) and the **Failed events** table with Replay / Replay all.
 `/merchant/api-guide` is a static page and works too. To view another merchant (a test merchant, or a real one from
 Method B), create `frontend/.env.webhook-dev.local` (gitignored) with `WEBHOOK_DEV_MERCHANT_ID=<uuid>` and restart.
 
@@ -450,7 +454,8 @@ comes from the order's `order.created`, not from the status event.
 | a second `order.created` for the same order naming another merchant | rejected to `dlq.webhook.events.queue`; first owner kept **[test]** |
 
 Isolation check: register endpoints for two test merchants, publish events for M1's order, and confirm M2's receiver
-gets nothing and `GET /deliveries/failed` as M2 never lists M1's rows.
+gets nothing, `GET /deliveries` and `GET /deliveries/failed` as M2 never list M1's rows, and
+`GET /deliveries/<M1 delivery id>` as M2 answers 404.
 
 ### 3.4 Duplicates, out-of-order, rejected messages
 
@@ -684,7 +689,8 @@ Invoke-Sd POST "/api/v1/orders/$($O.orderId)/cancel" @{ reason = 'Shop cancelled
 2. `trackingNumber` in every body equals `$O.trackingNumber`; `merchantOrderReference` is `null` (Step 18 is blocked).
 3. SQL from 2.4 with `$O.orderId`: every webhook row is `SUCCEEDED`; inbox rows have `processing_status = RESOLVED`
    and `merchant_id = $MerchantId`.
-4. The console (as `shop.owner`) → Webhooks → Attempts shows the deliveries; **Failed events** is empty.
+4. The console (as `shop.owner`) → Webhooks → **Delivery history** lists one `Delivered` row per webhook, and its
+   Attempts drawer shows attempt 1 with HTTP 2xx; **Failed events** is empty.
 5. A customer booking (`POST /api/v1/orders` as a CUSTOMER, even with `merchantId` in the body) produces **no**
    webhook for the shop: the order service drops the field and the webhook service records `NO_MERCHANT`.
 

@@ -298,6 +298,15 @@ function Webhooks() {
           address is paused we keep its events and send them when you activate it again.
         </p>
         <p>
+          Every event we sent, or are still sending, is under <Mono>Delivery history</Mono> on the{' '}
+          <Link to="/merchant/webhooks" className="text-brand-primary underline">
+            Webhooks
+          </Link>{' '}
+          page, with each attempt and its result. The same list is{' '}
+          <Mono>GET /api/v1/webhooks/deliveries</Mono>, and one delivery with its attempts is{' '}
+          <Mono>GET /api/v1/webhooks/deliveries/&#123;deliveryId&#125;</Mono>.
+        </p>
+        <p>
           Events we stopped sending are under{' '}
           <Link to="/merchant/webhooks" className="text-brand-primary underline">
             Failed events

@@ -4,6 +4,7 @@ import { RotateCcw } from 'lucide-react';
 import { Button, HighDensityDataGrid, Skeleton, StatusBanner } from '@/design-system';
 import { apiErrorMessage } from '@/services/api/apiErrorMessage';
 import { webhookApi, type FailedDeliveryResponse } from '@/services/api/webhookApi';
+import { DELIVERY_HISTORY_KEY } from './DeliveryHistoryTable';
 
 const KEY = ['webhooks', 'failed-deliveries'] as const;
 /** Replays are sent in the background, so the list keeps itself up to date while one is on its way. */
@@ -51,7 +52,12 @@ export function FailedDeliveriesTable() {
   });
   const onError = (error: unknown) =>
     setNotice({ tone: 'danger', text: apiErrorMessage(error, 'The event could not be sent again.') });
-  const refresh = () => client.invalidateQueries({ queryKey: KEY });
+  // A replay is a new delivery, so the history refreshes too.
+  const refresh = () =>
+    Promise.all([
+      client.invalidateQueries({ queryKey: KEY }),
+      client.invalidateQueries({ queryKey: DELIVERY_HISTORY_KEY })
+    ]);
 
   const replay = useMutation({
     mutationFn: (deliveryId: string) => webhookApi.replayFailedDelivery(deliveryId),

@@ -12,11 +12,12 @@ info:
     distinct from the user id. The service must be reachable only through the gateway.
 
     Roles:
-    - MERCHANT: manages only its own merchant's endpoints, failed deliveries and legacy dead-letter records.
+    - MERCHANT: manages only its own merchant's endpoints, deliveries, failed deliveries and legacy dead-letter
+      records.
     - SYSTEM_ADMIN: all operations for every merchant.
     - Other roles (including DISPATCHER): 403.
 
-    Another merchant's endpoint or dead-letter record returns 404, indistinguishable from an unknown ID.
+    Another merchant's endpoint, delivery or dead-letter record returns 404, indistinguishable from an unknown ID.
 
     ## Verifying outbound webhook requests (signature contract)
 
@@ -61,7 +62,8 @@ info:
     - Answer with any 2xx within 5 seconds. No answer, a connection failure, 408, 425, 429 or 5xx is retried after
       about 30 seconds, 2 minutes and 10 minutes (±20 %), 4 attempts in all; a `Retry-After` on 429 or 503 can
       lengthen a wait up to 10 minutes. 3xx (redirects are not followed) and other 4xx stop at once. A delivery
-      that stops is listed under `/api/v1/webhooks/deliveries/failed`.
+      that stops is listed under `/api/v1/webhooks/deliveries/failed`. Every delivery and its attempts, in any
+      state, are under `/api/v1/webhooks/deliveries`.
     - A parcel's events are sent one at a time, oldest first, per endpoint. A replay, or an event received late,
       can arrive after a newer one: compare `occurredAt` and keep the latest status.
     - A replay is a new delivery of the same event: same `X-SwiftDrop-Event-Id`, new `X-SwiftDrop-Delivery-Id`,
@@ -266,6 +268,90 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+  /api/v1/webhooks/deliveries:
+    get:
+      tags: [Deliveries]
+      operationId: listDeliveries
+      summary: List deliveries, newest first, one page at a time
+      description: >-
+        Every delivery in any state, replays included (a replay names the failed delivery it replays). A MERCHANT
+        sees its own; a SYSTEM_ADMIN every merchant's. Other roles receive 403. Filters only narrow the caller's own
+        deliveries: another merchant's endpointId or orderId gives an empty page. No payloads, target URLs or
+        endpoint replies.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [PENDING, IN_FLIGHT, SUCCEEDED, RETRY, DEAD]
+        - name: endpointId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: orderId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: page
+          in: query
+          required: false
+          description: Zero-based page.
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          required: false
+          description: Page size, 1 to 100 (other values are clamped).
+          schema:
+            type: integer
+            default: 20
+      responses:
+        "200":
+          description: One page of deliveries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponsePagedResultDeliveryHistoryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/webhooks/deliveries/{deliveryId}:
+    get:
+      tags: [Deliveries]
+      operationId: getDelivery
+      summary: Get one delivery with its attempts
+      description: Attempts are listed first attempt first. Another merchant's delivery returns 404, like an unknown ID.
+      parameters:
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The delivery and its attempts
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseDeliveryDetailResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
   /api/v1/webhooks/deliveries/failed:
     get:
       tags: [FailedDeliveries]
@@ -444,7 +530,9 @@ components:
       bearerFormat: JWT
   responses:
     BadRequest:
-      description: Invalid request, e.g. malformed subscriptions or an administrator omitting merchantId.
+      description: >-
+        Invalid request, e.g. malformed subscriptions, an administrator omitting merchantId, or a query or path
+        value of the wrong type (an unknown status, a malformed UUID).
       content:
         application/json:
           schema:
@@ -597,6 +685,120 @@ components:
         attemptedAt:
           type: string
           format: date-time
+    DeliveryHistoryResponse:
+      type: object
+      description: >-
+        A webhook delivery: one event sent to one endpoint, with the outcome of its latest attempt. Never contains
+        the payload, the target URL, the endpoint's reply or the signing secret.
+      properties:
+        deliveryId:
+          type: string
+          format: uuid
+          description: Sent as X-SwiftDrop-Delivery-Id.
+        endpointId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          format: uuid
+          description: Sent as X-SwiftDrop-Event-Id; the same in every attempt and replay.
+        eventType:
+          type: string
+          example: parcel.status.changed
+        orderId:
+          type: string
+          format: uuid
+          nullable: true
+        trackingNumber:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [PENDING, IN_FLIGHT, SUCCEEDED, RETRY, DEAD]
+          description: >-
+            PENDING (waiting for its first attempt), IN_FLIGHT (being sent), RETRY (waiting for the next attempt),
+            SUCCEEDED, or DEAD (failed for good; see /api/v1/webhooks/deliveries/failed to replay it).
+        attempts:
+          type: integer
+          description: Attempts started so far.
+        nextAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the next attempt is due; only for PENDING and RETRY.
+        lastHttpStatus:
+          type: integer
+          nullable: true
+          description: HTTP status of the latest recorded attempt; null when none was recorded or there was no response.
+        errorClass:
+          type: string
+          nullable: true
+          enum: [TIMEOUT, CONNECTION_FAILURE, HTTP_CLIENT_ERROR, HTTP_RATE_LIMITED, HTTP_SERVER_ERROR, INVALID_RESPONSE, BLOCKED_DESTINATION, UNKNOWN]
+          description: Why the latest recorded attempt failed; null when it succeeded or none was recorded.
+        errorMessage:
+          type: string
+          nullable: true
+          description: The same reason as a sentence from a fixed set.
+        replayOfDeliveryId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The failed delivery this one replays; null for an original delivery.
+        occurredAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    DeliveryDetailResponse:
+      type: object
+      description: A webhook delivery with its attempts, first attempt first.
+      properties:
+        delivery:
+          $ref: "#/components/schemas/DeliveryHistoryResponse"
+        attempts:
+          type: array
+          description: Empty before the first attempt.
+          items:
+            $ref: "#/components/schemas/WebhookDeliveryAttemptResponse"
+    ApiResponsePagedResultDeliveryHistoryResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          type: object
+          properties:
+            content:
+              type: array
+              items:
+                $ref: "#/components/schemas/DeliveryHistoryResponse"
+            page:
+              type: integer
+            size:
+              type: integer
+            totalElements:
+              type: integer
+            totalPages:
+              type: integer
+            hasNext:
+              type: boolean
+            hasPrevious:
+              type: boolean
+    ApiResponseDeliveryDetailResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          $ref: "#/components/schemas/DeliveryDetailResponse"
     FailedDeliveryResponse:
       type: object
       description: A webhook delivery that failed for good, with its latest replay if there is one.
