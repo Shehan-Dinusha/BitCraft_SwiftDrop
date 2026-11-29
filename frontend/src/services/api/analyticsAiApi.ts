@@ -34,6 +34,22 @@ export const analyticsAiApi = {
     );
     return res.data.data;
   },
+  /** SYSTEM_ADMIN only: every district side by side. */
+  getDistrictResults: async (from: string, to: string, signal?: AbortSignal) => {
+    const res = await apiClient.get<components['schemas']['ApiResponseDistrictResults']>(
+      '/v1/analytics/districts',
+      { params: { from, to }, signal }
+    );
+    return res.data.data;
+  },
+  /** DISPATCHER only: each courier of their district. */
+  getCourierResults: async (from: string, to: string, signal?: AbortSignal) => {
+    const res = await apiClient.get<components['schemas']['ApiResponseCourierResults']>(
+      '/v1/analytics/couriers/results',
+      { params: { from, to }, signal }
+    );
+    return res.data.data;
+  },
   chat: async (payload: AiChatRequest, signal?: AbortSignal): Promise<AiChatResponse> => {
     const res = await apiClient.post<components['schemas']['ApiResponseAiChat']>(
       '/v1/ai/chat',

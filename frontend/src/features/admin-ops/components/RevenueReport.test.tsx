@@ -25,11 +25,11 @@ const report: CashReportResponse = {
   districts: [{ district: 'KANDY', revenue: 0, parcels: 0, lastMileDelivered: 1 }]
 };
 
-const show = (showDistricts: boolean) =>
+const show = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <RevenueReport from="2026-11-21" to="2026-11-22" showDistricts={showDistricts} />
+        <RevenueReport from="2026-11-21" to="2026-11-22" />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -49,19 +49,18 @@ describe('RevenueReport', () => {
 
   it('shows revenue, the average fee and refunds, and leaves cash on hand to the Cash page', async () => {
     vi.spyOn(cashApi, 'report').mockResolvedValue(report);
-    show(true);
+    show();
 
     expect(await screen.findByText('3 parcels, less LKR 350.00 refunded')).toBeInTheDocument();
     // Fees collected 770 + 350 over 3 parcels.
     expect(screen.getByText('LKR 373.33')).toBeInTheDocument();
     expect(screen.queryByText('Not banked yet')).not.toBeInTheDocument();
     expect(screen.queryByText('Shortages')).not.toBeInTheDocument();
-    expect(screen.getByRole('row', { name: /Kandy/ })).toHaveTextContent('1');
   });
 
-  it('shows a dispatcher no district comparison', async () => {
+  it('leaves the comparison of districts to the district table', async () => {
     vi.spyOn(cashApi, 'report').mockResolvedValue(report);
-    show(false);
+    show();
 
     expect(await screen.findByText('Revenue per day (LKR)')).toBeInTheDocument();
     expect(screen.queryByText('By district')).not.toBeInTheDocument();
@@ -69,7 +68,7 @@ describe('RevenueReport', () => {
 
   it('reports its own failure with a retry', async () => {
     vi.spyOn(cashApi, 'report').mockRejectedValue(new Error('down'));
-    show(true);
+    show();
 
     expect(await screen.findByText('Revenue could not be loaded')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();

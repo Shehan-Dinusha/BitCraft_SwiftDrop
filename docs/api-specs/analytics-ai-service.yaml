@@ -129,6 +129,48 @@ paths:
         "403": { $ref: '#/components/responses/Forbidden' }
         "500": { $ref: '#/components/responses/ReportFailure' }
 
+  /api/v1/analytics/districts:
+    get:
+      tags: [AnalyticsReports]
+      operationId: districtResults
+      summary: Every district's orders and outcomes, for SYSTEM_ADMIN only
+      description: Inclusive Asia/Colombo dates, maximum 90 days. Orders count for the pickup district, outcomes for the district handling the parcel when it ended. Districts with no order and no outcome in the period are left out. A DISPATCHER gets 403.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+      responses:
+        "200":
+          description: One row per district, A to Z
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiResponseDistrictResults' }
+        "400": { $ref: '#/components/responses/InvalidReportRequest' }
+        "401": { $ref: '#/components/responses/Unauthenticated' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/ReportFailure' }
+
+  /api/v1/analytics/couriers/results:
+    get:
+      tags: [AnalyticsReports]
+      operationId: courierResults
+      summary: Each courier's outcomes in the dispatcher's district, for DISPATCHER only
+      description: Inclusive Asia/Colombo dates, maximum 90 days. The district's couriers (also those without outcomes) and any other courier who ended a parcel there, most outcomes first. The district comes from the dispatcher's account. A SYSTEM_ADMIN gets 403.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/FromDate'
+        - $ref: '#/components/parameters/ToDate'
+      responses:
+        "200":
+          description: One row per courier
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApiResponseCourierResults' }
+        "400": { $ref: '#/components/responses/InvalidReportRequest' }
+        "401": { $ref: '#/components/responses/Unauthenticated' }
+        "403": { $ref: '#/components/responses/Forbidden' }
+        "500": { $ref: '#/components/responses/ReportFailure' }
+
   /api/v1/analytics/couriers/workload:
     get:
       tags: [AnalyticsReports]
@@ -465,6 +507,61 @@ components:
         success: { type: boolean }
         message: { type: string }
         data: { $ref: '#/components/schemas/CourierWorkloadReportResponse' }
+        timestamp: { type: string, format: date-time }
+    DistrictResultsResponse:
+      type: object
+      required: [from, to, timezone, districts]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        timezone: { type: string, const: Asia/Colombo }
+        districts:
+          type: array
+          items: { $ref: '#/components/schemas/DistrictResult' }
+    DistrictResult:
+      type: object
+      required: [district, created, delivered, failed, successRatePercent]
+      properties:
+        district: { type: string, example: KANDY }
+        created: { type: integer, format: int64, minimum: 0, description: Orders booked with a pickup here }
+        delivered: { type: integer, format: int64, minimum: 0 }
+        failed: { type: integer, format: int64, minimum: 0 }
+        successRatePercent: { type: [number, 'null'], minimum: 0, maximum: 100 }
+    CourierResultsResponse:
+      type: object
+      required: [from, to, timezone, district, couriers]
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        timezone: { type: string, const: Asia/Colombo }
+        district: { type: string, example: KANDY }
+        couriers:
+          type: array
+          items: { $ref: '#/components/schemas/CourierResult' }
+    CourierResult:
+      type: object
+      required: [courierId, courierName, delivered, failed, successRatePercent]
+      properties:
+        courierId: { type: string, format: uuid }
+        courierName: { type: string }
+        delivered: { type: integer, format: int64, minimum: 0 }
+        failed: { type: integer, format: int64, minimum: 0 }
+        successRatePercent: { type: [number, 'null'], minimum: 0, maximum: 100 }
+    ApiResponseDistrictResults:
+      type: object
+      required: [success, message, data, timestamp]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        data: { $ref: '#/components/schemas/DistrictResultsResponse' }
+        timestamp: { type: string, format: date-time }
+    ApiResponseCourierResults:
+      type: object
+      required: [success, message, data, timestamp]
+      properties:
+        success: { type: boolean }
+        message: { type: string }
+        data: { $ref: '#/components/schemas/CourierResultsResponse' }
         timestamp: { type: string, format: date-time }
     ApiResponseString:
       type: object

@@ -27,6 +27,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { colomboToday } from '@/utils/colomboDate';
 import { ALL_DISTRICTS, DISTRICT_OPTIONS } from '../components/dispatch/districtOptions';
 import { RevenueReport } from '../components/RevenueReport';
+import { CourierResults, DistrictResults } from '../components/ResultsTables';
 
 const series = [
   { key: 'created', label: 'Created', color: 'var(--color-fsm-created-fg)' },
@@ -407,7 +408,12 @@ export function AnalyticsDashboardPage() {
           </SurfaceCard>
         </>
       )}
-      <RevenueReport from={range.from} to={range.to} district={scope} showDistricts={isAdmin} />
+      {isAdmin ? (
+        !scope && <DistrictResults from={range.from} to={range.to} onChoose={setAdminDistrict} />
+      ) : (
+        <CourierResults from={range.from} to={range.to} />
+      )}
+      <RevenueReport from={range.from} to={range.to} district={scope} />
     </div>
   );
 }

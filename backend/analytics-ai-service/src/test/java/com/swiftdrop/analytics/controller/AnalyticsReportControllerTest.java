@@ -110,6 +110,33 @@ class AnalyticsReportControllerTest {
         verifyNoInteractions(reports);
     }
 
+    @Test void onlyTheAdminComparesDistricts() throws Exception {
+        when(reports.districtResults(DATE, DATE)).thenReturn(List.of(new AnalyticsReportService.DistrictResult(
+                SriLankanDistrict.GALLE, 5, new AnalyticsReportService.OutcomeTotals(3, 1))));
+        mvc.perform(as(get("/api/v1/analytics/districts?" + RANGE), "SYSTEM_ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.districts[0].district").value("GALLE"))
+                .andExpect(jsonPath("$.data.districts[0].created").value(5))
+                .andExpect(jsonPath("$.data.districts[0].successRatePercent").value(75.0));
+        mvc.perform(as(get("/api/v1/analytics/districts?" + RANGE), "DISPATCHER")).andExpect(status().isForbidden());
+        verify(reports).districtResults(DATE, DATE);
+        verifyNoMoreInteractions(reports);
+    }
+
+    @Test void onlyADispatcherSeesCourierResultsAndOnlyForTheirDistrict() throws Exception {
+        UUID courier = UUID.randomUUID();
+        when(reports.courierResults(DATE, DATE, SriLankanDistrict.KANDY)).thenReturn(List.of(
+                new AnalyticsReportService.CourierResult(courier, "Nuwan Silva", new AnalyticsReportService.OutcomeTotals(0, 0))));
+        mvc.perform(as(get("/api/v1/analytics/couriers/results?" + RANGE + "&district=COLOMBO"), "DISPATCHER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.district").value("KANDY"))
+                .andExpect(jsonPath("$.data.couriers[0].courierName").value("Nuwan Silva"))
+                .andExpect(jsonPath("$.data.couriers[0].successRatePercent").value(nullValue()));
+        mvc.perform(as(get("/api/v1/analytics/couriers/results?" + RANGE), "SYSTEM_ADMIN")).andExpect(status().isForbidden());
+        verify(reports).courierResults(DATE, DATE, SriLankanDistrict.KANDY);
+        verifyNoMoreInteractions(reports);
+    }
+
     @Test void exactlyNinetyInclusiveDaysIsAllowed() throws Exception {
         mvc.perform(as(get("/api/v1/analytics/deliveries/daily?from=2026-01-01&to=2026-03-31"), "DISPATCHER"))
                 .andExpect(status().isOk());
@@ -120,6 +147,7 @@ class AnalyticsReportControllerTest {
     @ValueSource(strings = {"CUSTOMER", "MERCHANT", "COURIER", "UNKNOWN", "ADMIN_OPS"})
     void everyOperationalRouteAndAliasRejectsDisallowedRoles(String role) throws Exception {
         for (String path : List.of("/analytics/deliveries/daily", "/analytics/success-rate", "/analytics/couriers/workload",
+                "/analytics/districts?" + RANGE, "/analytics/couriers/results?" + RANGE,
                 "/analytics/kpis", "/analytics/couriers", "/analytics/couriers/00000000-0000-0000-0000-000000000001",
                 "/operational-kpi/kpis", "/operational-kpi/couriers", "/operational-kpi/couriers/00000000-0000-0000-0000-000000000001",
                 "/analytics/ai/audits", "/ai-delivery-assistant/audits")) {

@@ -3,7 +3,6 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Link } from 'react-router-dom';
 import { Button, StatusBanner, SurfaceCard } from '@/design-system';
 import { lkr } from '@/features/cash/cashDisplay';
-import { districtLabel } from '@/features/profile/profileFormat';
 import { apiErrorMessage } from '@/services/api/apiErrorMessage';
 import { cashApi, type SriLankanDistrict } from '@/services/api/cashApi';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -28,15 +27,13 @@ export interface RevenueReportProps {
   from: string;
   to: string;
   district?: SriLankanDistrict;
-  /** An admin compares districts; a dispatcher only has their own. */
-  showDistricts: boolean;
 }
 
 /**
  * Revenue for the reporting period, from the cash ledger. Where the cash is now (with couriers,
  * at hubs, short) is on the Cash page, not here.
  */
-export function RevenueReport({ from, to, district, showDistricts }: RevenueReportProps) {
+export function RevenueReport({ from, to, district }: RevenueReportProps) {
   const userId = useAuthStore((state) => state.user?.id);
   const report = useQuery({
     queryKey: ['cash-report', userId, district ?? 'all', from, to],
@@ -154,22 +151,6 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
               />
             </details>
           </SurfaceCard>
-
-          {showDistricts && data.districts.length > 0 && (
-            <SurfaceCard density="compact" className="rounded-xl shadow-sm">
-              <h3 className="p-2 text-base font-semibold">By district</h3>
-              <Table
-                caption="Revenue and last-mile deliveries by district"
-                head={['District', 'Parcels', 'Revenue', 'Delivered for other districts']}
-                rows={data.districts.map((row) => [
-                  districtLabel(row.district),
-                  row.parcels.toLocaleString(),
-                  lkr(row.revenue),
-                  row.lastMileDelivered.toLocaleString()
-                ])}
-              />
-            </SurfaceCard>
-          )}
         </>
       )}
     </section>

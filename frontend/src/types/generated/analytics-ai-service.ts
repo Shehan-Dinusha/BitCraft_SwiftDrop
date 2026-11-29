@@ -85,6 +85,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/districts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every district's orders and outcomes, for SYSTEM_ADMIN only
+         * @description Inclusive Asia/Colombo dates, maximum 90 days. Orders count for the pickup district, outcomes for the district handling the parcel when it ended. Districts with no order and no outcome in the period are left out. A DISPATCHER gets 403.
+         */
+        get: operations["districtResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/analytics/couriers/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Each courier's outcomes in the dispatcher's district, for DISPATCHER only
+         * @description Inclusive Asia/Colombo dates, maximum 90 days. The district's couriers (also those without outcomes) and any other courier who ended a parcel there, most outcomes first. The district comes from the dispatcher's account. A SYSTEM_ADMIN gets 403.
+         */
+        get: operations["courierResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/couriers/workload": {
         parameters: {
             query?: never;
@@ -609,6 +649,64 @@ export interface components {
             /** Format: date-time */
             timestamp: string;
         };
+        DistrictResultsResponse: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @constant */
+            timezone: "Asia/Colombo";
+            districts: components["schemas"]["DistrictResult"][];
+        };
+        DistrictResult: {
+            /** @example KANDY */
+            district: string;
+            /**
+             * Format: int64
+             * @description Orders booked with a pickup here
+             */
+            created: number;
+            /** Format: int64 */
+            delivered: number;
+            /** Format: int64 */
+            failed: number;
+            successRatePercent: number | null;
+        };
+        CourierResultsResponse: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @constant */
+            timezone: "Asia/Colombo";
+            /** @example KANDY */
+            district: string;
+            couriers: components["schemas"]["CourierResult"][];
+        };
+        CourierResult: {
+            /** Format: uuid */
+            courierId: string;
+            courierName: string;
+            /** Format: int64 */
+            delivered: number;
+            /** Format: int64 */
+            failed: number;
+            successRatePercent: number | null;
+        };
+        ApiResponseDistrictResults: {
+            success: boolean;
+            message: string;
+            data: components["schemas"]["DistrictResultsResponse"];
+            /** Format: date-time */
+            timestamp: string;
+        };
+        ApiResponseCourierResults: {
+            success: boolean;
+            message: string;
+            data: components["schemas"]["CourierResultsResponse"];
+            /** Format: date-time */
+            timestamp: string;
+        };
         ApiResponseString: {
             success?: boolean;
             message?: string;
@@ -1076,6 +1174,64 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseDeliverySuccessRate"];
+                };
+            };
+            400: components["responses"]["InvalidReportRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["ReportFailure"];
+        };
+    };
+    districtResults: {
+        parameters: {
+            query: {
+                /** @description First included Asia/Colombo date; range must contain 1 to 90 inclusive days. */
+                from: components["parameters"]["FromDate"];
+                /** @description Last included Asia/Colombo date; must be on or after from. */
+                to: components["parameters"]["ToDate"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per district, A to Z */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseDistrictResults"];
+                };
+            };
+            400: components["responses"]["InvalidReportRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["ReportFailure"];
+        };
+    };
+    courierResults: {
+        parameters: {
+            query: {
+                /** @description First included Asia/Colombo date; range must contain 1 to 90 inclusive days. */
+                from: components["parameters"]["FromDate"];
+                /** @description Last included Asia/Colombo date; must be on or after from. */
+                to: components["parameters"]["ToDate"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One row per courier */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseCourierResults"];
                 };
             };
             400: components["responses"]["InvalidReportRequest"];
