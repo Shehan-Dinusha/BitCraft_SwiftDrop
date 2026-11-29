@@ -231,7 +231,7 @@ public class DeliveryJobRepository {
     }
 
     /**
-     * Counts for the delivery gauges: claimable now (the {@link #claimDue} rules: due, under the attempt limit, active
+     * Counts for the delivery gauges: eligible now under the {@link #claimDue} rules (due, under the attempt limit, active
      * endpoint, not behind an older active job of the same endpoint and order), seconds since the oldest of those
      * became due (0 when none), AWAITING_MERCHANT inbound events and DEAD deliveries.
      */

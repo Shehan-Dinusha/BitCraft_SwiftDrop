@@ -25,14 +25,20 @@ import java.util.function.ToDoubleFunction;
  * <ul>
  *   <li>{@value #ATTEMPTS} (counter, tags {@code outcome} ∈ succeeded | retry | permanent_failure | exhausted and
  *       {@code errorClass} ∈ {@link AttemptErrorClass} names | none): one per <b>stored</b> delivery attempt, counted
- *       after its transaction commits. A stale result (lease lost) stores nothing and is not counted; its attempt is
- *       the {@code UNKNOWN} one lease recovery stores and counts. Test pings are not delivery attempts.</li>
+ *       in an after-commit callback, so a rolled-back write is never counted. A stale result (lease lost) stores
+ *       nothing and is not counted; its attempt is the {@code UNKNOWN} one lease recovery stores and counts. Test pings
+ *       are not delivery attempts. This is an in-memory operational counter, not a durable record: it is per pod,
+ *       starts at zero when the pod starts, and misses an attempt if the process dies between the commit and the
+ *       callback. The exact history is {@code webhook_delivery_attempts}.</li>
  *   <li>{@value #LATENCY} (timer, tag {@code outcome}): the sender's measured duration of a stored attempt. Recovered
  *       attempts have no known duration and are not timed.</li>
  *   <li>Gauges read one cached {@link BacklogSnapshot}, refreshed at most every {@code webhook.metrics.backlog-refresh}
  *       (default 15 s) with a single query, so scrapes never hammer the database:
- *       {@value #DUE} (deliveries the worker could claim now, by exactly the claim query's rules),
- *       {@value #OLDEST_DUE} (seconds since the oldest of those became due; 0 when none),
+ *       {@value #DUE} (deliveries the database claim rules make eligible now, across all pods: due, under the
+ *       attempt limit, endpoint active, not behind an older active job of the same endpoint and order; it does not
+ *       consider free worker capacity, the per-endpoint limit, the claim batch size or rows another claimer holds
+ *       locked at that moment, so it is the waiting backlog, not what one worker could take immediately),
+ *       {@value #OLDEST_DUE} (seconds since the oldest eligible delivery became due; 0 when none),
  *       {@value #AWAITING_MERCHANT} (inbound events parked as AWAITING_MERCHANT),
  *       {@value #DEAD} (deliveries in DEAD, originals and replays).
  *       If a refresh fails, the gauges report NaN (unknown) until the next successful one; metrics never throw into
@@ -76,8 +82,9 @@ public class DeliveryMetrics {
         // Present from startup, so /actuator/metrics/webhook.delivery.attempts answers before the first attempt.
         attempts("succeeded", "none");
         if (repository != null) {
-            gauge(DUE, "Deliveries the worker could claim now", "deliveries", BacklogSnapshot::due);
-            gauge(OLDEST_DUE, "Seconds since the oldest claimable delivery became due (0 when none)", "seconds",
+            gauge(DUE, "Deliveries eligible to be claimed now under the database claim rules, across all pods "
+                    + "(ignores free worker capacity)", "deliveries", BacklogSnapshot::due);
+            gauge(OLDEST_DUE, "Seconds since the oldest eligible delivery became due (0 when none)", "seconds",
                     BacklogSnapshot::oldestDueSeconds);
             gauge(AWAITING_MERCHANT, "Inbound events waiting for their order.created", "events",
                     BacklogSnapshot::awaitingMerchant);
@@ -107,7 +114,7 @@ public class DeliveryMetrics {
     }
 
     private Counter attempts(String outcome, String errorClass) {
-        return Counter.builder(ATTEMPTS).description("Stored webhook delivery attempts")
+        return Counter.builder(ATTEMPTS).description("Stored webhook delivery attempts (in-memory, per pod, since start)")
                 .tag("outcome", outcome).tag("errorClass", errorClass).register(registry);
     }
 

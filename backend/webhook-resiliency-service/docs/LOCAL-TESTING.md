@@ -276,18 +276,23 @@ Invoke-RestMethod "$M/webhook.delivery.attempts"                         # all s
 Invoke-RestMethod "$M/webhook.delivery.attempts?tag=outcome:retry"       # outcome: succeeded | retry | permanent_failure | exhausted
 Invoke-RestMethod "$M/webhook.delivery.attempts?tag=errorClass:HTTP_SERVER_ERROR"
 Invoke-RestMethod "$M/webhook.delivery.latency"                          # timer, seconds: COUNT, TOTAL_TIME, MAX
-Invoke-RestMethod "$M/webhook.delivery.due"                              # claimable now
-Invoke-RestMethod "$M/webhook.delivery.due.oldest.age"                   # seconds since the oldest claimable became due
+Invoke-RestMethod "$M/webhook.delivery.due"                              # eligible now (claim rules, all pods)
+Invoke-RestMethod "$M/webhook.delivery.due.oldest.age"                   # seconds since the oldest eligible became due
 Invoke-RestMethod "$M/webhook.inbound.awaiting.merchant"                 # events waiting for their order.created
 Invoke-RestMethod "$M/webhook.delivery.dead"                             # deliveries in DEAD
 ```
 
 - `webhook.delivery.attempts` counts each **stored** attempt once, after its transaction commits: a stale worker
   result is not counted, and a lost lease is counted once as `errorClass=UNKNOWN` by lease recovery (not timed).
-  Test pings are not counted. Counters start at zero on every restart (they are per process).
+  Test pings are not counted. It is an **in-memory operational counter**, not a record: per pod, zero after every
+  restart, and an attempt is missed if the process dies between the commit and the after-commit callback. For exact
+  numbers query `webhook_delivery_attempts`.
 - The four gauges share one database query, refreshed at most every `webhook.metrics.backlog-refresh` (15 s), so a
-  value can be up to 15 s old. `due` uses exactly the worker's claim rules (due, under the attempt limit, endpoint
-  active, not behind an older active job of the same endpoint and order). A gauge reads `NaN` when its query failed.
+  value can be up to 15 s old. `due` counts the rows the worker's claim query treats as eligible (due, under the
+  attempt limit, endpoint active, not behind an older active job of the same endpoint and order), across all pods. It
+  does **not** consider free worker capacity, the one-per-endpoint limit, the claim batch size or rows another claimer
+  holds locked, so it is the waiting backlog, not what a worker could take this instant. A gauge reads `NaN` when its
+  query failed.
 - Expected after a successful delivery: `attempts{outcome=succeeded,errorClass=none}` +1 and one latency sample.
 
 ### 2.5 The webhook API without the frontend

@@ -189,12 +189,12 @@ webhook-resiliency-service exposes `/actuator/metrics` inside the cluster only (
 ```bash
 kubectl port-forward -n swiftdrop-apps deploy/webhook-resiliency-service 18087:8080 &
 curl -s localhost:18087/actuator/metrics/webhook.delivery.dead            # deliveries that failed for good
-curl -s localhost:18087/actuator/metrics/webhook.delivery.due             # claimable now
+curl -s localhost:18087/actuator/metrics/webhook.delivery.due             # eligible now, whole cluster
 curl -s localhost:18087/actuator/metrics/webhook.delivery.due.oldest.age  # seconds the oldest has waited
 curl -s "localhost:18087/actuator/metrics/webhook.delivery.attempts?tag=outcome:retry"
 ```
 
-- A port-forward reaches **one** pod. Counters (`webhook.delivery.attempts`, `webhook.delivery.latency`) are that pod's since it started; the gauges (`due`, `due.oldest.age`, `webhook.inbound.awaiting.merchant`, `dead`) come from the database, so every pod reports the same values (refreshed every 15 s).
+- A port-forward reaches **one** pod. Counters (`webhook.delivery.attempts`, `webhook.delivery.latency`) are in-memory operational metrics of that pod since it started: they reset on restart and can miss an attempt if the pod dies between a database commit and the counter update. They are not an audit record; `webhook_delivery_attempts` is. The gauges (`due`, `due.oldest.age`, `webhook.inbound.awaiting.merchant`, `dead`) come from the database, so every pod reports the same values (refreshed every 15 s). `due` is the whole cluster's backlog of deliveries eligible under the claim rules; it ignores how many worker slots are free, so it can stay above zero while every slot is busy.
 - A `due.oldest.age` that keeps growing means the worker is not keeping up or is stuck (check the pod logs for `Delivery poll failed`); a rising `dead` means merchants' endpoints are failing (they see and replay them under Failed events); a growing `awaiting.merchant` means status events arrive whose `order.created` never came.
 
 ## When something goes wrong
