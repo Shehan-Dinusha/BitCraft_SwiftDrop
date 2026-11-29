@@ -44,6 +44,17 @@ public class AnalyticsReportController {
                 "Delivery outcome rates retrieved");
     }
 
+    @GetMapping("/failures")
+    @Operation(summary = "Why parcels were not delivered, by cause, for 1 to 90 inclusive Colombo dates")
+    public ApiResponse<FailureReasonsResponse> failures(@Valid @ModelAttribute @ParameterObject ReportDateRange range,
+            @RequestParam(required = false) SriLankanDistrict district, HttpServletRequest request) {
+        var causes = reports.failureCauses(range.from(), range.to(), ReportDistrict.of(request, district));
+        return ApiResponse.success(new FailureReasonsResponse(range.from(), range.to(), OrderProjection.REPORTING_ZONE.getId(),
+                causes.values().stream().mapToLong(Long::longValue).sum(),
+                causes.entrySet().stream().map(e -> new FailureReasonsResponse.Cause(e.getKey(), e.getValue())).toList()),
+                "Failure reasons retrieved");
+    }
+
     @GetMapping("/districts")
     @Operation(summary = "SYSTEM_ADMIN: every district's orders and outcomes for 1 to 90 inclusive Colombo dates")
     public ApiResponse<DistrictResultsResponse> districts(@Valid @ModelAttribute @ParameterObject ReportDateRange range,

@@ -341,7 +341,7 @@ class TelemetryConsumptionIT {
             statement.executeUpdate("INSERT INTO upgrade_test.operational_sla_snapshots(district, total_parcels) VALUES ('KANDY', 7)");
             var upgrade = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                     .schemas("upgrade_test").defaultSchema("upgrade_test").load();
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(4);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(5);
             upgrade.validate();
             try (var result = statement.executeQuery("SELECT total_parcels FROM upgrade_test.operational_sla_snapshots")) {
                 assertThat(result.next()).isTrue();
@@ -366,7 +366,7 @@ class TelemetryConsumptionIT {
                     + "VALUES ('" + UUID.randomUUID() + "','LegacyTool','CUSTOMER','private prompt','private args','private answer')");
             var upgrade = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                     .schemas("audit_upgrade").defaultSchema("audit_upgrade").load();
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(2);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(3);
             upgrade.validate();
             try (var row = statement.executeQuery("SELECT prompt_or_query,input_parameters,output_result,outcome FROM audit_upgrade.ai_tool_invocation_audit")) {
                 assertThat(row.next()).isTrue();
@@ -738,7 +738,7 @@ class TelemetryConsumptionIT {
             insert.executeUpdate();
             var upgrade = Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                     .schemas("upgrade_v3").defaultSchema("upgrade_v3").load();
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(3);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(4);
             upgrade.validate();
             try (var statement=connection.createStatement();
                  var result=statement.executeQuery("SELECT projection_applied,payload->>'orderId' FROM upgrade_v3.processed_telemetry_events")) {

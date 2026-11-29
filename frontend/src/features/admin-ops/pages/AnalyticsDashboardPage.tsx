@@ -28,6 +28,7 @@ import { colomboToday } from '@/utils/colomboDate';
 import { ALL_DISTRICTS, DISTRICT_OPTIONS } from '../components/dispatch/districtOptions';
 import { RevenueReport } from '../components/RevenueReport';
 import { CourierResults, DistrictResults } from '../components/ResultsTables';
+import { FailureReasons } from '../components/FailureReasons';
 
 const series = [
   { key: 'created', label: 'Created', color: 'var(--color-fsm-created-fg)' },
@@ -408,6 +409,7 @@ export function AnalyticsDashboardPage() {
           </SurfaceCard>
         </>
       )}
+      <FailureReasons from={range.from} to={range.to} district={scope} />
       {isAdmin ? (
         !scope && <DistrictResults from={range.from} to={range.to} onChoose={setAdminDistrict} />
       ) : (

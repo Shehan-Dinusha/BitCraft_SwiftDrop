@@ -4,6 +4,7 @@ import com.swiftdrop.analytics.domain.projection.OrderProjection;
 import com.swiftdrop.analytics.domain.projection.OrderProjectionReducer;
 import com.swiftdrop.analytics.messaging.TelemetryEvent;
 import com.swiftdrop.analytics.messaging.TelemetryEventDecoder;
+import com.swiftdrop.contracts.enums.DeliveryFailureReason;
 import com.swiftdrop.contracts.enums.PublicOrderStatus;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import com.swiftdrop.contracts.events.dispatch.CourierAssignedEvent;
@@ -56,7 +57,8 @@ public class AnalyticsProjectionRepository {
                         status(rs, "current_status"), instant(rs, "status_at"), district(rs, "district"),
                         rs.getObject("courier_id", UUID.class), instant(rs, "assigned_at"),
                         status(rs, "outcome"), instant(rs, "outcome_at"), district(rs, "outcome_district"),
-                        rs.getObject("outcome_courier_id", UUID.class), rs.getString("conflict_reason")), orderId)
+                        rs.getObject("outcome_courier_id", UUID.class), rs.getString("conflict_reason"),
+                        reason(rs.getString("outcome_reason"))), orderId)
                 .stream().findFirst().orElse(null);
     }
 
@@ -80,16 +82,18 @@ public class AnalyticsProjectionRepository {
         jdbc.update("""
                 INSERT INTO analytics_order_projection
                     (order_id, created_at, pickup_district, current_status, status_at, district, courier_id, assigned_at,
-                     outcome, outcome_at, outcome_district, outcome_courier_id, conflict_reason)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     outcome, outcome_at, outcome_district, outcome_courier_id, conflict_reason, outcome_reason)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (order_id) DO UPDATE SET created_at=EXCLUDED.created_at, pickup_district=EXCLUDED.pickup_district,
                     current_status=EXCLUDED.current_status, status_at=EXCLUDED.status_at, district=EXCLUDED.district,
                     courier_id=EXCLUDED.courier_id, assigned_at=EXCLUDED.assigned_at, outcome=EXCLUDED.outcome,
                     outcome_at=EXCLUDED.outcome_at, outcome_district=EXCLUDED.outcome_district,
-                    outcome_courier_id=EXCLUDED.outcome_courier_id, conflict_reason=EXCLUDED.conflict_reason
+                    outcome_courier_id=EXCLUDED.outcome_courier_id, conflict_reason=EXCLUDED.conflict_reason,
+                    outcome_reason=EXCLUDED.outcome_reason
                 """, next.orderId(), timestamp(next.createdAt()), name(next.pickupDistrict()), name(next.currentStatus()),
                 timestamp(next.statusAt()), name(next.district()), next.courierId(), timestamp(next.assignedAt()),
-                name(next.outcome()), timestamp(next.outcomeAt()), name(next.outcomeDistrict()), next.outcomeCourierId(), next.conflictReason());
+                name(next.outcome()), timestamp(next.outcomeAt()), name(next.outcomeDistrict()), next.outcomeCourierId(),
+                next.conflictReason(), name(next.outcomeReason()));
         for (var envelope : events) {
             if (envelope.payload() instanceof CourierAssignedEvent assignment) {
                 jdbc.update("""
@@ -137,6 +141,14 @@ public class AnalyticsProjectionRepository {
     private static PublicOrderStatus status(ResultSet rs, String column) throws SQLException {
         String value = rs.getString(column);
         return value == null ? null : PublicOrderStatus.valueOf(value);
+    }
+    private static DeliveryFailureReason reason(String value) {
+        if (value == null) return null;
+        try {
+            return DeliveryFailureReason.valueOf(value);
+        } catch (IllegalArgumentException retired) {
+            return DeliveryFailureReason.OTHER;
+        }
     }
     private static Timestamp timestamp(Instant value) { return value == null ? null : Timestamp.from(value); }
     private static String name(Enum<?> value) { return value == null ? null : value.name(); }

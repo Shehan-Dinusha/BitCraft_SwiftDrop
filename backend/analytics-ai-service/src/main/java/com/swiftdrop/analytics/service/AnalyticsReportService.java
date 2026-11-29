@@ -2,6 +2,8 @@ package com.swiftdrop.analytics.service;
 
 import com.swiftdrop.analytics.dto.CourierPerformanceResponse;
 import com.swiftdrop.analytics.dto.DistrictKpiResponse;
+import com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause;
+import com.swiftdrop.contracts.enums.DeliveryFailureReason;
 import com.swiftdrop.analytics.domain.projection.OrderProjection;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -112,6 +114,37 @@ public class AnalyticsReportService {
                 """, (rs, row) -> new CourierResult(rs.getObject("courier_id", UUID.class), rs.getString("courier_name"),
                 new OutcomeTotals(rs.getLong("delivered"), rs.getLong("failed"))),
                 district.name(), startOf(from), startOf(to.plusDays(1)), district.name());
+    }
+
+    /**
+     * Failed outcomes in the period by cause, for the district handling the parcel when it ended
+     * ({@code null}: the whole island). Most first; causes without failures are left out.
+     */
+    public Map<FailureCause, Long> failureCauses(LocalDate from, LocalDate to, SriLankanDistrict district) {
+        requireRange(from, to);
+        var counts = new EnumMap<FailureCause, Long>(FailureCause.class);
+        jdbc.query("""
+                SELECT outcome_reason, count(*) failed FROM analytics_order_projection
+                WHERE outcome = 'FAILED' AND conflict_reason IS NULL AND outcome_at >= ? AND outcome_at < ?
+                    AND (cast(? AS varchar) IS NULL OR outcome_district = ?)
+                GROUP BY outcome_reason
+                """, (RowCallbackHandler) rs -> counts.merge(FailureCause.of(reason(rs.getString("outcome_reason"))),
+                rs.getLong("failed"), Long::sum),
+                startOf(from), startOf(to.plusDays(1)), name(district), name(district));
+        var sorted = new LinkedHashMap<FailureCause, Long>();
+        counts.entrySet().stream()
+                .sorted(Map.Entry.<FailureCause, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                .forEach(entry -> sorted.put(entry.getKey(), entry.getValue()));
+        return sorted;
+    }
+
+    private static DeliveryFailureReason reason(String value) {
+        if (value == null) return null;
+        try {
+            return DeliveryFailureReason.valueOf(value);
+        } catch (IllegalArgumentException retired) {
+            return DeliveryFailureReason.OTHER;
+        }
     }
 
     /** {@code district} limits a report to that district; {@code null} is the whole island. */
