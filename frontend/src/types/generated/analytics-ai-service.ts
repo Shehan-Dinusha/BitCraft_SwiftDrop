@@ -577,37 +577,6 @@ export interface components {
             /** Format: date-time */
             timestamp: string;
         };
-        FailureReasonsResponse: {
-            /** Format: date */
-            from: string;
-            /** Format: date */
-            to: string;
-            /** @constant */
-            timezone: "Asia/Colombo";
-            /**
-             * Format: int64
-             * @description Sum of the causes
-             */
-            failed: number;
-            causes: components["schemas"]["FailureCauseCount"][];
-        };
-        FailureCauseCount: {
-            cause: components["schemas"]["FailureCause"];
-            /** Format: int64 */
-            failed: number;
-        };
-        /**
-         * @description Why a parcel was not delivered. NOT_RECORDED means no reason was given.
-         * @enum {string}
-         */
-        FailureCause: "RECIPIENT_UNAVAILABLE" | "WRONG_ADDRESS" | "REFUSED" | "NO_ACCESS" | "LOST_OR_DAMAGED" | "WEATHER" | "OTHER" | "NOT_RECORDED";
-        ApiResponseFailureReasons: {
-            success: boolean;
-            message: string;
-            data: components["schemas"]["FailureReasonsResponse"];
-            /** Format: date-time */
-            timestamp: string;
-        };
         DistrictResultsResponse: {
             /** Format: date */
             from: string;
