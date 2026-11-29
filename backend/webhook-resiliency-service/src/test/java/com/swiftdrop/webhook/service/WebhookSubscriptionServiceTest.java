@@ -11,6 +11,7 @@ import com.swiftdrop.webhook.dto.CreateWebhookEndpointRequest;
 import com.swiftdrop.webhook.dto.WebhookDeliveryAttemptResponse;
 import com.swiftdrop.webhook.dto.WebhookEndpointCreatedResponse;
 import com.swiftdrop.webhook.dto.WebhookEndpointResponse;
+import com.swiftdrop.webhook.security.TestKeyrings;
 import com.swiftdrop.webhook.security.WebhookUrlPolicy;
 import com.swiftdrop.webhook.exception.InvalidEventSubscriptionException;
 import com.swiftdrop.webhook.exception.WebhookEndpointNotFoundException;
@@ -23,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
+import org.mockito.Spy;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -58,6 +60,10 @@ class WebhookSubscriptionServiceTest {
     @Mock
     private WebhookUrlPolicy urlPolicy;
 
+    /** Real encryption with a fresh random key, so the tests see exactly what would be stored. */
+    @Spy
+    private EndpointSecretService endpointSecrets = new EndpointSecretService(TestKeyrings.cipher());
+
     @InjectMocks
     private WebhookSubscriptionService subscriptionService;
 
@@ -79,13 +85,13 @@ class WebhookSubscriptionServiceTest {
                 .endpointId(endpointId)
                 .merchantId(merchantA)
                 .targetUrl(URL)
-                .secretKey("whsec_abc123")
                 .subscribedEvents("parcel.status.changed")
                 .active(true)
                 .description("Sample Endpoint")
                 .createdAt(Instant.now())
                 .updatedAt(Instant.now())
                 .build();
+        endpointSecrets.seal(endpointOfA, "whsec_abc123");
         callerA = merchant(merchantA);
         callerB = merchant(merchantB);
         admin = caller(UserRole.SYSTEM_ADMIN, null);
@@ -347,5 +353,24 @@ class WebhookSubscriptionServiceTest {
             return expected.getMessage();
         }
         throw new AssertionError("Expected WebhookEndpointNotFoundException");
+    }
+
+    @Test
+    @DisplayName("creation returns the secret once and stores it only encrypted, under the active key")
+    void createdSecretIsReturnedOnceAndStoredEncrypted() {
+        WebhookEndpointCreatedResponse created = subscriptionService.createEndpoint(request(null), callerA);
+
+        ArgumentCaptor<WebhookEndpoint> saved = ArgumentCaptor.forClass(WebhookEndpoint.class);
+        verify(endpointRepository).save(saved.capture());
+        WebhookEndpoint stored = saved.getValue();
+        assertThat(created.signingSecret()).startsWith("whsec_").hasSize(6 + 64);
+        assertThat(stored.getSecretKeyId()).isEqualTo("v1");
+        assertThat(stored.getSecretNonce()).hasSize(12);
+        assertThat(new String(stored.getSecretCiphertext(), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain(created.signingSecret()).doesNotContain("whsec_");
+        assertThat(endpointSecrets.signingSecret(stored)).isEqualTo(created.signingSecret());
+        // The endpoint view in the same response carries no secret material.
+        assertThat(created.endpoint().toString()).doesNotContain(created.signingSecret());
+        assertThat(subscriptionService.getEndpoint(endpointId, callerA).toString()).doesNotContain("whsec_");
     }
 }

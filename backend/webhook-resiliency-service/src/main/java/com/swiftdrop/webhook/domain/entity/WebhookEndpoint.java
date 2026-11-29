@@ -28,8 +28,16 @@ public class WebhookEndpoint {
     @Column(name = "target_url", nullable = false, length = 500)
     private String targetUrl;
 
-    @Column(name = "secret_key", nullable = false, length = 128)
-    private String secretKey;
+    // The signing secret, encrypted (Step 15). The legacy plaintext column secret_key is deliberately not mapped:
+    // nothing in the application can read or write a plaintext secret. Use EndpointSecretService.
+    @Column(name = "secret_key_id", length = 32)
+    private String secretKeyId;
+
+    @Column(name = "secret_nonce")
+    private byte[] secretNonce;
+
+    @Column(name = "secret_ciphertext")
+    private byte[] secretCiphertext;
 
     @Column(name = "subscribed_events", nullable = false, length = 255)
     @Builder.Default

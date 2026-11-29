@@ -56,6 +56,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 class WebhookDeliveryFlowIT {
 
     private static final Duration WAIT = Duration.ofSeconds(30);
+    private static final String KEYRING = com.swiftdrop.webhook.security.TestKeyrings.single("v1");
 
     private record Received(Map<String, List<String>> headers, byte[] body) {
         String header(String name) {
@@ -108,6 +109,7 @@ class WebhookDeliveryFlowIT {
         registry.add("webhook.delivery.retry-delays", () -> "200ms,200ms");
         registry.add("webhook.delivery.jitter-ratio", () -> "0");
         registry.add("webhook.delivery.poll-interval", () -> "200ms");
+        registry.add("webhook.secrets.keyring", () -> KEYRING);
     }
 
     @Autowired
@@ -154,6 +156,16 @@ class WebhookDeliveryFlowIT {
                 .isEqualTo(new WebhookSigner().sign(secret, sentAt, request.body()));
         String body = new String(request.body());
         assertThat(body).contains("OUT_FOR_DELIVERY").contains("SD-7K2P-Q9XM");
+        // The secret that signed it is stored only encrypted, under the active key, and no response shows it.
+        var stored = jdbc.queryForMap("SELECT secret_key, secret_key_id, secret_ciphertext FROM webhook_endpoints "
+                + "WHERE endpoint_id = ?::uuid", created.at("/endpoint/endpointId").asText());
+        assertThat(stored.get("secret_key")).isNull();
+        assertThat(stored.get("secret_key_id")).isEqualTo("v1");
+        assertThat(new String((byte[]) stored.get("secret_ciphertext"), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain(secret).doesNotContain("whsec_");
+        assertThat(ok(get("/api/v1/webhooks/subscriptions"), merchant).toString()).doesNotContain(secret).doesNotContain("whsec_");
+        assertThat(ok(patch("/api/v1/webhooks/subscriptions/" + created.at("/endpoint/endpointId").asText() + "/status")
+                .param("active", "true"), merchant).toString()).doesNotContain("whsec_");
         // The customer is nobody's business but ours.
         assertThat(body).doesNotContain(event.customerId().toString());
 

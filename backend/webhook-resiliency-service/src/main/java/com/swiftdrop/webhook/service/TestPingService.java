@@ -32,12 +32,13 @@ public class TestPingService {
     private final WebhookHttpSender sender;
     private final WebhookDeliveryAttemptRepository attempts;
     private final ObjectMapper objectMapper;
+    private final EndpointSecretService endpointSecrets;
 
     public WebhookDeliveryAttemptResponse ping(WebhookEndpoint endpoint) {
         UUID eventId = UUID.randomUUID();
         byte[] body = body(eventId);
         Instant attemptedAt = Instant.now();
-        AttemptOutcome outcome = sender.send(new WebhookRequest(endpoint.getTargetUrl(), endpoint.getSecretKey(),
+        AttemptOutcome outcome = sender.send(new WebhookRequest(endpoint.getTargetUrl(), endpointSecrets.signingSecret(endpoint),
                 eventId, UUID.randomUUID(), EVENT_TYPE, 1, body));
         WebhookDeliveryAttempt attempt = attempts.save(WebhookDeliveryAttempt.builder()
                 .attemptId(UUID.randomUUID())

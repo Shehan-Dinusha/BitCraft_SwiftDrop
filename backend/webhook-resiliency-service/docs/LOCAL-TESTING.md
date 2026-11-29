@@ -159,6 +159,35 @@ docker run --rm -v "${PWD}\backend:/workspace" -v "$env:USERPROFILE\.m2:/root/.m
   maven:3-eclipse-temurin-25 mvn -B -q --no-transfer-progress -pl webhook-resiliency-service -am -DskipTests compile
 ```
 
+### 2.2a Secret keyring (required since Step 15)
+
+The service encrypts every merchant signing secret at rest (AES-256-GCM) and **refuses to start** without a valid
+`WEBHOOK_SECRET_KEYRING`. Compose passes it from your local `.env`; there is no default or generated key.
+
+```powershell
+# repo root (Git Bash prints it; openssl ships with Git for Windows)
+bash scripts/generate-webhook-keyring.sh
+# → {"activeKeyId":"v1","keys":{"v1":"<base64>"}}
+```
+
+Put the output in `.env` on one line, single-quoted, then rebuild:
+
+```text
+WEBHOOK_SECRET_KEYRING='{"activeKeyId":"v1","keys":{"v1":"<base64>"}}'
+```
+
+- **Keep that value.** On its first start with Step 15 the service encrypts the local database's existing plaintext
+  secrets with it (log: `Webhook signing secrets at startup: N plaintext encrypted, ...`). With another keyring they
+  are unreadable: startup refuses if a key id is missing, and a different key under the same id fails each delivery.
+- Check the stored form (no plaintext, one key id):
+  `docker exec swiftdrop-webhook-postgres psql -U swiftdrop -d swiftdrop_webhook -c "SELECT secret_key IS NULL AS no_plaintext, secret_key_id, octet_length(secret_nonce) AS nonce_bytes FROM webhook_endpoints;"`
+- Rotate locally: add a second key (`bash scripts/generate-webhook-keyring.sh --key`) as `v2` next to `v1`, set
+  `activeKeyId` to `v2`, recreate the container (`docker compose --profile apps up -d --no-deps webhook-resiliency-service`).
+  Startup moves every secret to `v2` and logs `0 still under other keys`; then `v1` may be removed. Full procedure,
+  backups and restore: [operations runbook](../../../docs/deployment/OPERATIONS-RUNBOOK.md) ("Webhook secret keyring").
+- Signing is unchanged: a merchant still verifies with the secret shown once at registration. The keyring only
+  encrypts that secret in the database.
+
 ### 2.3 A receiver for the webhooks
 
 Pick one:

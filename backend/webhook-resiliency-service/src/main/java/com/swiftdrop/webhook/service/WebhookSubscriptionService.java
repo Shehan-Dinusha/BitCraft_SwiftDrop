@@ -38,6 +38,7 @@ public class WebhookSubscriptionService {
     private final WebhookEndpointRepository endpointRepository;
     private final WebhookDeliveryAttemptRepository attemptRepository;
     private final TestPingService testPings;
+    private final EndpointSecretService endpointSecrets;
     private final WebhookUrlPolicy urlPolicy;
     private final SecureRandom secureRandom = new SecureRandom();
 
@@ -69,11 +70,12 @@ public class WebhookSubscriptionService {
                 .endpointId(UUID.randomUUID())
                 .merchantId(merchantId)
                 .targetUrl(request.targetUrl())
-                .secretKey(generatedSecret)
                 .subscribedEvents(subscribedEvents)
                 .active(true)
                 .description(request.description())
                 .build();
+        // Stored encrypted under the active key; the plaintext exists only in this response.
+        endpointSecrets.seal(endpoint, generatedSecret);
 
         WebhookEndpoint saved = endpointRepository.save(endpoint);
         log.info("Webhook endpoint {} created successfully for merchant {}", saved.getEndpointId(), saved.getMerchantId());

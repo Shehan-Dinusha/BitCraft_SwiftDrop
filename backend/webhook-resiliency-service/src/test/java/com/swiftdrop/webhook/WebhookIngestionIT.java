@@ -6,6 +6,8 @@ import com.rabbitmq.client.GetResponse;
 import com.swiftdrop.webhook.config.RabbitMQConfig;
 import com.swiftdrop.webhook.domain.entity.WebhookEndpoint;
 import com.swiftdrop.webhook.domain.repository.WebhookEndpointRepository;
+import com.swiftdrop.webhook.security.TestKeyrings;
+import com.swiftdrop.webhook.service.EndpointSecretService;
 import com.swiftdrop.webhook.messaging.consumer.InboundEventConsumer;
 import com.swiftdrop.webhook.messaging.decoder.DecodedInboundEvent;
 import com.swiftdrop.webhook.messaging.decoder.InboundEventDecoder;
@@ -104,6 +106,7 @@ class WebhookIngestionIT {
                 "--webhook.ingestion.retry.max-interval=1s",
                 // This test looks at the jobs; sending them is WebhookDeliveryFlowIT.
                 "--webhook.delivery.worker-enabled=false",
+                "--webhook.secrets.keyring=" + TestKeyrings.single("v1"),
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=WARN");
         jdbc = context.getBean(JdbcTemplate.class);
@@ -581,13 +584,15 @@ class WebhookIngestionIT {
 
     private WebhookEndpoint endpoint(UUID merchant, String subscriptions, boolean active) {
         // Saved directly so tests can also create legacy rows that the API would reject.
-        return endpoints.save(WebhookEndpoint.builder()
+        WebhookEndpoint endpoint = WebhookEndpoint.builder()
+                .endpointId(UUID.randomUUID())
                 .merchantId(merchant)
                 .targetUrl("https://merchant.example.com/hooks/" + UUID.randomUUID())
-                .secretKey("whsec_test")
                 .subscribedEvents(subscriptions)
                 .active(active)
-                .build());
+                .build();
+        context.getBean(EndpointSecretService.class).seal(endpoint, "whsec_test");
+        return endpoints.save(endpoint);
     }
 
     private ObjectNode base(UUID orderId) {

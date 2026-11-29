@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.webhook.delivery.AttemptOutcome;
 import com.swiftdrop.webhook.delivery.WebhookHttpSender;
 import com.swiftdrop.webhook.delivery.WebhookRequest;
+import com.swiftdrop.webhook.security.TestKeyrings;
 import com.swiftdrop.webhook.domain.entity.AttemptErrorClass;
 import com.swiftdrop.webhook.domain.entity.WebhookDeliveryAttempt;
 import com.swiftdrop.webhook.domain.entity.WebhookEndpoint;
@@ -26,9 +27,15 @@ class TestPingServiceTest {
     private final WebhookHttpSender sender = mock(WebhookHttpSender.class);
     private final WebhookDeliveryAttemptRepository attempts = mock(WebhookDeliveryAttemptRepository.class);
     private final ObjectMapper mapper = new ObjectMapper();
-    private final TestPingService service = new TestPingService(sender, attempts, mapper);
+    private final EndpointSecretService secrets = new EndpointSecretService(TestKeyrings.cipher());
+    private final TestPingService service = new TestPingService(sender, attempts, mapper, secrets);
     private final WebhookEndpoint endpoint = WebhookEndpoint.builder().endpointId(UUID.randomUUID())
-            .merchantId(UUID.randomUUID()).targetUrl("https://shop.example.com/hook").secretKey("whsec_test").build();
+            .merchantId(UUID.randomUUID()).targetUrl("https://shop.example.com/hook").build();
+
+    {
+        // Stored encrypted, as in production; the ping must sign with the decrypted secret.
+        secrets.seal(endpoint, "whsec_test");
+    }
 
     @BeforeEach
     void saveReturnsItsArgument() {
