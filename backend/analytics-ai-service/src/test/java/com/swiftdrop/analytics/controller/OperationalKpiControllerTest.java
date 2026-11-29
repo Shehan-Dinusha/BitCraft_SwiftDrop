@@ -1,5 +1,4 @@
 package com.swiftdrop.analytics.controller;
-import com.swiftdrop.analytics.dto.CourierPerformanceResponse;
 import com.swiftdrop.analytics.dto.DistrictKpiResponse;
 import com.swiftdrop.analytics.dto.OperationalKpiSummaryResponse;
 import com.swiftdrop.analytics.service.SlaMetricsAggregationService;
@@ -15,12 +14,8 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.math.BigDecimal;
-import java.time.Instant;
 import java.util.List;
-import java.util.Optional;
-import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -78,50 +73,6 @@ class OperationalKpiControllerTest {
                 .andExpect(jsonPath("$.data.deliveredOnTime").value(480))
                 .andExpect(jsonPath("$.data.activeCouriers").value(15))
                 .andExpect(jsonPath("$.data.districtBreakdowns[0].district").value("COLOMBO"));
-    }
-
-    @Test
-    @DisplayName("GET /api/v1/analytics/couriers returns list of courier performance metrics")
-    void getCouriers_returnsList() throws Exception {
-        UUID courierId = UUID.randomUUID();
-        CourierPerformanceResponse courier = new CourierPerformanceResponse(
-                courierId, "Saman Kumara", SriLankanDistrict.COLOMBO,
-                60, 58, 2,
-                new BigDecimal("34.50"), new BigDecimal("96.67"), new BigDecimal("4.85"),
-                "AVAILABLE", Instant.now()
-        );
-
-        when(metricsService.listCourierPerformances(any())).thenReturn(List.of(courier));
-
-        mockMvc.perform(get("/api/v1/analytics/couriers"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data[0].courierName").value("Saman Kumara"))
-                .andExpect(jsonPath("$.data[0].status").value("AVAILABLE"));
-    }
-
-    @Test
-    @DisplayName("GET /api/v1/analytics/couriers/{courierId} returns 200 when found and 404 when missing")
-    void getCourier_foundAndNotFound() throws Exception {
-        UUID courierId = UUID.randomUUID();
-        CourierPerformanceResponse courier = new CourierPerformanceResponse(
-                courierId, "Saman Kumara", SriLankanDistrict.COLOMBO,
-                60, 58, 2,
-                new BigDecimal("34.50"), new BigDecimal("96.67"), new BigDecimal("4.85"),
-                "AVAILABLE", Instant.now()
-        );
-
-        when(metricsService.getCourierPerformance(courierId, null)).thenReturn(Optional.of(courier));
-        when(metricsService.getCourierPerformance(UUID.fromString("00000000-0000-0000-0000-000000000000"), null))
-                .thenReturn(Optional.empty());
-
-        mockMvc.perform(get("/api/v1/analytics/couriers/" + courierId))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.courierName").value("Saman Kumara"));
-
-        mockMvc.perform(get("/api/v1/analytics/couriers/00000000-0000-0000-0000-000000000000"))
-                .andExpect(status().isNotFound());
     }
 
     @Test

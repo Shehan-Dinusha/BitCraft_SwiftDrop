@@ -341,7 +341,7 @@ class TelemetryConsumptionIT {
             statement.executeUpdate("INSERT INTO upgrade_test.operational_sla_snapshots(district, total_parcels) VALUES ('KANDY', 7)");
             var upgrade = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                     .schemas("upgrade_test").defaultSchema("upgrade_test").load();
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(4);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(5);
             upgrade.validate();
             try (var result = statement.executeQuery("SELECT total_parcels FROM upgrade_test.operational_sla_snapshots")) {
                 assertThat(result.next()).isTrue();
@@ -366,7 +366,7 @@ class TelemetryConsumptionIT {
                     + "VALUES ('" + UUID.randomUUID() + "','LegacyTool','CUSTOMER','private prompt','private args','private answer')");
             var upgrade = Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                     .schemas("audit_upgrade").defaultSchema("audit_upgrade").load();
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(2);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(3);
             upgrade.validate();
             try (var row = statement.executeQuery("SELECT prompt_or_query,input_parameters,output_result,outcome FROM audit_upgrade.ai_tool_invocation_audit")) {
                 assertThat(row.next()).isTrue();
@@ -412,6 +412,22 @@ class TelemetryConsumptionIT {
         return context.getBean(com.swiftdrop.analytics.service.AnalyticsReportService.class);
     }
 
+    /** Couriers whose district (the one that assigned their latest order) is {@code district}. */
+    private java.util.List<UUID> couriersOf(com.swiftdrop.contracts.enums.SriLankanDistrict district) {
+        return jdbc.queryForList("SELECT courier_id FROM analytics_couriers WHERE district = ?", UUID.class, district.name());
+    }
+
+    /** Orders a courier was ever assigned. */
+    private long assignedOrders(UUID courier) {
+        return jdbc.queryForObject("SELECT count(*) FROM analytics_order_couriers WHERE courier_id = ?", Long.class, courier);
+    }
+
+    /** A courier's delivered or failed outcomes over all days, as credited by the projection. */
+    private long courierTotal(UUID courier, String column) {
+        return jdbc.queryForObject("SELECT coalesce(sum(" + column + "), 0) FROM courier_daily_stats WHERE courier_id = ?",
+                Long.class, courier);
+    }
+
     private java.net.http.HttpResponse<String> reportHttp(String path, String role) throws Exception {
         var request = java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:"
                 + context.getEnvironment().getProperty("local.server.port") + "/api/v1/analytics" + path));
@@ -444,11 +460,11 @@ class TelemetryConsumptionIT {
         var rates = mapper.readTree(reportHttp("/success-rate?from=2026-11-08&to=2026-11-08", "SYSTEM_ADMIN").body()).path("data");
         assertThat(rates.path("completed").asLong()).isEqualTo(3);
         assertThat(rates.path("successRatePercent").decimalValue()).isEqualByComparingTo("66.67");
-        var workload = mapper.readTree(reportHttp("/couriers/workload", "DISPATCHER").body()).path("data");
-        assertThat(workload.path("totalActiveOrders").asLong()).isEqualTo(1);
-        assertThat(workload.path("couriers").size()).isEqualTo(2);
-        assertThat(reportHttp("/couriers/workload", "CUSTOMER").statusCode()).isEqualTo(403);
-        assertThat(reportHttp("/couriers/workload", null).statusCode()).isEqualTo(401);
+        assertThat(reports().workload(null).stream().mapToLong(row -> row.activeOrders()).sum()).isEqualTo(1);
+        assertThat(reports().workload(null)).hasSize(2);
+        assertThat(reportHttp("/success-rate?from=2026-11-08&to=2026-11-08", "CUSTOMER").statusCode()).isEqualTo(403);
+        assertThat(reportHttp("/success-rate?from=2026-11-08&to=2026-11-08", null).statusCode()).isEqualTo(401);
+        assertThat(reportHttp("/couriers/workload", "DISPATCHER").statusCode()).isEqualTo(404);
     }
 
     private ObjectNode hubStep(UUID order, String state, String subStatus, String at) {
@@ -484,9 +500,8 @@ class TelemetryConsumptionIT {
         assertThat(reports().daily(DAY, DAY, kandy).getFirst().created()).isZero();
         assertThat(reports().daily(DAY, DAY, kandy).getFirst().delivered()).isEqualTo(1);
         assertThat(reports().outcomes(DAY, DAY, null).delivered()).isEqualTo(1);
-        assertThat(reports().couriers(kandy, null)).singleElement()
-                .satisfies(row -> assertThat(row.courierId()).isEqualTo(kandyCourier));
-        assertThat(reports().couriers(kandy, colomboCourier)).isEmpty();
+        assertThat(couriersOf(kandy)).containsExactly(kandyCourier);
+        assertThat(couriersOf(kandy)).doesNotContain(colomboCourier);
         // The Colombo dispatcher cannot read Kandy by asking for it; an admin can.
         String path = "/deliveries/daily?from=2026-11-08&to=2026-11-08&district=KANDY";
         assertThat(mapper.readTree(reportHttp(path, "DISPATCHER").body()).at("/data/days/0/delivered").asLong()).isZero();
@@ -517,8 +532,7 @@ class TelemetryConsumptionIT {
 
         assertThat(reports().daily(DAY, DAY, kandy).getFirst().failed()).isEqualTo(1);
         assertThat(reports().daily(DAY, DAY, colombo).getFirst().failed()).isZero();
-        assertThat(reports().couriers(kandy, null)).singleElement()
-                .satisfies(row -> assertThat(row.courierId()).isEqualTo(kandyCourier));
+        assertThat(couriersOf(kandy)).containsExactly(kandyCourier);
         assertThat(reports().outcomes(DAY, DAY, null).completed()).isEqualTo(1);
     }
 
@@ -535,8 +549,10 @@ class TelemetryConsumptionIT {
         var docs = java.net.http.HttpClient.newHttpClient().send(request, java.net.http.HttpResponse.BodyHandlers.ofString());
         assertThat(docs.statusCode()).isEqualTo(200);
         var schema = mapper.readTree(docs.body());
-        assertThat(schema.path("paths").path("/api/v1/analytics/couriers/workload").path("get").path("security").toString())
+        assertThat(schema.path("paths").path("/api/v1/analytics/success-rate").path("get").path("security").toString())
                 .contains("bearerAuth");
+        assertThat(schema.path("paths").has("/api/v1/analytics/couriers/workload")).isFalse();
+        assertThat(schema.path("paths").has("/api/v1/analytics/couriers")).isFalse();
         assertThat(schema.path("paths").path("/api/v1/analytics/kpis").path("get").path("security").toString())
                 .contains("bearerAuth");
         assertThat(reportHttp("/success-rate?from=2026-11-09&to=2026-11-08", "DISPATCHER").statusCode()).isEqualTo(400);
@@ -568,8 +584,8 @@ class TelemetryConsumptionIT {
         assertThat(reports().outcomes(DAY,DAY, null).successRatePercent()).isEqualByComparingTo("66.67");
         assertThat(reports().workload(null).stream().filter(row -> row.courierId().equals(c1)).findFirst().orElseThrow().activeOrders()).isZero();
         assertThat(reports().workload(null).stream().filter(row -> row.courierId().equals(c2)).findFirst().orElseThrow().activeOrders()).isEqualTo(1);
-        assertThat(reports().couriers(null,c1).getFirst().deliveredCount()).isEqualTo(2);
-        assertThat(reports().couriers(null,c2).getFirst().failedCount()).isEqualTo(1);
+        assertThat(courierTotal(c1, "delivered")).isEqualTo(2);
+        assertThat(courierTotal(c2, "failed")).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT current_status FROM analytics_order_projection WHERE order_id=?",String.class,a)).isEqualTo("DELIVERED");
         apply(STATUS, changed(d,"DELIVERED","2026-11-08T10:00:00Z"));
         assertThat(reports().workload(null).stream().mapToLong(row -> row.activeOrders()).sum()).isZero();
@@ -581,17 +597,17 @@ class TelemetryConsumptionIT {
         apply(STATUS, changed(order,"DELIVERED","2026-11-08T09:00:00Z"));
         assertThat(reports().workload(null)).isEmpty();
         apply(ASSIGNED, assigned(order,c1,"2026-11-08T06:00:00Z"));
-        assertThat(reports().couriers(null,c1).getFirst().deliveredCount()).isEqualTo(1);
+        assertThat(courierTotal(c1, "delivered")).isEqualTo(1);
         apply(ASSIGNED, assigned(order,c2,"2026-11-08T08:00:00Z"));
-        assertThat(reports().couriers(null,c1).getFirst().deliveredCount()).isZero();
-        assertThat(reports().couriers(null,c2).getFirst().deliveredCount()).isEqualTo(1);
+        assertThat(courierTotal(c1, "delivered")).isZero();
+        assertThat(courierTotal(c2, "delivered")).isEqualTo(1);
         apply(ASSIGNED, assigned(order,c3,"2026-11-08T10:00:00Z")); // after outcome, cannot steal credit/reopen
         apply(ASSIGNED, assigned(order,c1,"2026-11-08T07:00:00Z")); // older than reassignment
-        assertThat(reports().couriers(null,c2).getFirst().deliveredCount()).isEqualTo(1);
-        assertThat(reports().couriers(null,c3).getFirst().deliveredCount()).isZero();
+        assertThat(courierTotal(c2, "delivered")).isEqualTo(1);
+        assertThat(courierTotal(c3, "delivered")).isZero();
         assertThat(reports().workload(null).stream().mapToLong(row -> row.activeOrders()).sum()).isZero();
         assertThat(reports().daily(DAY,DAY, null).getFirst().delivered()).isEqualTo(1);
-        assertThat(reports().couriers(null,c1).getFirst().totalAssigned()).isEqualTo(1);
+        assertThat(assignedOrders(c1)).isEqualTo(1);
     }
 
     @Test
@@ -738,7 +754,7 @@ class TelemetryConsumptionIT {
             insert.executeUpdate();
             var upgrade = Flyway.configure().dataSource(postgres.getJdbcUrl(),postgres.getUsername(),postgres.getPassword())
                     .schemas("upgrade_v3").defaultSchema("upgrade_v3").load();
-            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(3);
+            assertThat(upgrade.migrate().migrationsExecuted).isEqualTo(4);
             upgrade.validate();
             try (var statement=connection.createStatement();
                  var result=statement.executeQuery("SELECT projection_applied,payload->>'orderId' FROM upgrade_v3.processed_telemetry_events")) {

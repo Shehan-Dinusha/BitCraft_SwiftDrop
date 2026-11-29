@@ -52,19 +52,15 @@ class AnalyticsReportControllerTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.data.completed").value(0))
                 .andExpect(jsonPath("$.data.successRatePercent").value(nullValue()))
                 .andExpect(jsonPath("$.data.failureRatePercent").value(nullValue()));
-        mvc.perform(as(get("/api/v1/analytics/couriers/workload"), "DISPATCHER"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalActiveOrders").value(0))
-                .andExpect(jsonPath("$.data.couriers").isEmpty());
     }
 
-    @Test void staticWorkloadRouteIncludesIdleCouriersAndTotals() throws Exception {
-        when(reports.workload(any())).thenReturn(List.of(new AnalyticsReportService.CourierWorkload(UUID.randomUUID(), 0),
-                new AnalyticsReportService.CourierWorkload(UUID.randomUUID(), 1)));
-        mvc.perform(as(get("/api/v1/analytics/couriers/workload"), "SYSTEM_ADMIN"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.totalActiveOrders").value(1))
-                .andExpect(jsonPath("$.data.couriers[0].activeOrders").value(0))
-                .andExpect(jsonPath("$.data.asOf").exists());
-        verifyNoInteractions(metrics);
+    @ParameterizedTest
+    @ValueSource(strings = {"/analytics/couriers/workload", "/analytics/couriers",
+            "/analytics/couriers/00000000-0000-0000-0000-000000000001", "/operational-kpi/couriers",
+            "/operational-kpi/couriers/00000000-0000-0000-0000-000000000001"})
+    void retiredCourierRoutesAreGone(String path) throws Exception {
+        mvc.perform(as(get("/api/v1" + path), "SYSTEM_ADMIN")).andExpect(status().isNotFound());
+        verifyNoInteractions(reports, metrics);
     }
 
     @ParameterizedTest
@@ -83,31 +79,74 @@ class AnalyticsReportControllerTest {
 
     @Test void aDispatcherAlwaysGetsTheirOwnDistrictWhateverTheyAskFor() throws Exception {
         for (String path : List.of("/deliveries/daily?" + RANGE + "&district=COLOMBO", "/success-rate?" + RANGE + "&district=COLOMBO",
-                "/couriers/workload?district=COLOMBO", "/couriers?district=COLOMBO", "/kpis?district=COLOMBO")) {
+                "/kpis?district=COLOMBO")) {
             mvc.perform(as(get("/api/v1/analytics" + path), "DISPATCHER"));
         }
-        mvc.perform(as(get("/api/v1/analytics/couriers/00000000-0000-0000-0000-000000000009"), "DISPATCHER"))
-                .andExpect(status().isNotFound());
         verify(reports).daily(DATE, DATE, SriLankanDistrict.KANDY);
         verify(reports).outcomes(DATE, DATE, SriLankanDistrict.KANDY);
-        verify(reports).workload(SriLankanDistrict.KANDY);
-        verify(metrics).listCourierPerformances(SriLankanDistrict.KANDY);
         verify(metrics).getKpiSummary(SriLankanDistrict.KANDY);
-        verify(metrics).getCourierPerformance(UUID.fromString("00000000-0000-0000-0000-000000000009"), SriLankanDistrict.KANDY);
         verifyNoMoreInteractions(reports, metrics);
     }
 
     @Test void anAdminGetsTheWholeIslandOrTheChosenDistrict() throws Exception {
-        mvc.perform(as(get("/api/v1/analytics/couriers/workload"), "SYSTEM_ADMIN")).andExpect(status().isOk());
-        verify(reports).workload(null);
-        mvc.perform(as(get("/api/v1/analytics/couriers/workload?district=GALLE"), "SYSTEM_ADMIN")).andExpect(status().isOk());
-        verify(reports).workload(SriLankanDistrict.GALLE);
+        when(reports.daily(eq(DATE), eq(DATE), any())).thenReturn(List.of(new AnalyticsReportService.DailyStats(DATE, 0, 0, 0)));
+        mvc.perform(as(get("/api/v1/analytics/deliveries/daily?" + RANGE), "SYSTEM_ADMIN")).andExpect(status().isOk());
+        verify(reports).daily(DATE, DATE, null);
+        mvc.perform(as(get("/api/v1/analytics/deliveries/daily?" + RANGE + "&district=GALLE"), "SYSTEM_ADMIN"))
+                .andExpect(status().isOk());
+        verify(reports).daily(DATE, DATE, SriLankanDistrict.GALLE);
     }
 
     @Test void aDispatcherWithoutADistrictSeesNothing() throws Exception {
-        mvc.perform(get("/api/v1/analytics/couriers/workload").header("X-User-Id", UUID.randomUUID())
+        mvc.perform(get("/api/v1/analytics/success-rate?" + RANGE).header("X-User-Id", UUID.randomUUID())
                 .header("X-User-Role", "DISPATCHER")).andExpect(status().isForbidden());
         verifyNoInteractions(reports);
+    }
+
+    @Test void failureCausesFollowTheReportDistrictAndSumToTheFailedTotal() throws Exception {
+        var causes = new java.util.LinkedHashMap<com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause, Long>();
+        causes.put(com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause.RECIPIENT_UNAVAILABLE, 3L);
+        causes.put(com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause.WRONG_ADDRESS, 1L);
+        when(reports.failureCauses(eq(DATE), eq(DATE), any())).thenReturn(causes);
+
+        mvc.perform(as(get("/api/v1/analytics/failures?" + RANGE + "&district=COLOMBO"), "DISPATCHER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.failed").value(4))
+                .andExpect(jsonPath("$.data.causes[0].cause").value("RECIPIENT_UNAVAILABLE"))
+                .andExpect(jsonPath("$.data.causes[1].failed").value(1));
+        mvc.perform(as(get("/api/v1/analytics/failures?" + RANGE + "&district=GALLE"), "SYSTEM_ADMIN"))
+                .andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/analytics/failures?" + RANGE), "SYSTEM_ADMIN")).andExpect(status().isOk());
+        verify(reports).failureCauses(DATE, DATE, SriLankanDistrict.KANDY);
+        verify(reports).failureCauses(DATE, DATE, SriLankanDistrict.GALLE);
+        verify(reports).failureCauses(DATE, DATE, null);
+    }
+
+    @Test void onlyTheAdminComparesDistricts() throws Exception {
+        when(reports.districtResults(DATE, DATE)).thenReturn(List.of(new AnalyticsReportService.DistrictResult(
+                SriLankanDistrict.GALLE, 5, new AnalyticsReportService.OutcomeTotals(3, 1))));
+        mvc.perform(as(get("/api/v1/analytics/districts?" + RANGE), "SYSTEM_ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.districts[0].district").value("GALLE"))
+                .andExpect(jsonPath("$.data.districts[0].created").value(5))
+                .andExpect(jsonPath("$.data.districts[0].successRatePercent").value(75.0));
+        mvc.perform(as(get("/api/v1/analytics/districts?" + RANGE), "DISPATCHER")).andExpect(status().isForbidden());
+        verify(reports).districtResults(DATE, DATE);
+        verifyNoMoreInteractions(reports);
+    }
+
+    @Test void onlyADispatcherSeesCourierResultsAndOnlyForTheirDistrict() throws Exception {
+        UUID courier = UUID.randomUUID();
+        when(reports.courierResults(DATE, DATE, SriLankanDistrict.KANDY)).thenReturn(List.of(
+                new AnalyticsReportService.CourierResult(courier, "Nuwan Silva", new AnalyticsReportService.OutcomeTotals(0, 0))));
+        mvc.perform(as(get("/api/v1/analytics/couriers/results?" + RANGE + "&district=COLOMBO"), "DISPATCHER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.district").value("KANDY"))
+                .andExpect(jsonPath("$.data.couriers[0].courierName").value("Nuwan Silva"))
+                .andExpect(jsonPath("$.data.couriers[0].successRatePercent").value(nullValue()));
+        mvc.perform(as(get("/api/v1/analytics/couriers/results?" + RANGE), "SYSTEM_ADMIN")).andExpect(status().isForbidden());
+        verify(reports).courierResults(DATE, DATE, SriLankanDistrict.KANDY);
+        verifyNoMoreInteractions(reports);
     }
 
     @Test void exactlyNinetyInclusiveDaysIsAllowed() throws Exception {
@@ -119,10 +158,9 @@ class AnalyticsReportControllerTest {
     @ParameterizedTest
     @ValueSource(strings = {"CUSTOMER", "MERCHANT", "COURIER", "UNKNOWN", "ADMIN_OPS"})
     void everyOperationalRouteAndAliasRejectsDisallowedRoles(String role) throws Exception {
-        for (String path : List.of("/analytics/deliveries/daily", "/analytics/success-rate", "/analytics/couriers/workload",
-                "/analytics/kpis", "/analytics/couriers", "/analytics/couriers/00000000-0000-0000-0000-000000000001",
-                "/operational-kpi/kpis", "/operational-kpi/couriers", "/operational-kpi/couriers/00000000-0000-0000-0000-000000000001",
-                "/analytics/ai/audits", "/ai-delivery-assistant/audits")) {
+        for (String path : List.of("/analytics/deliveries/daily", "/analytics/success-rate",
+                "/analytics/districts?" + RANGE, "/analytics/couriers/results?" + RANGE, "/analytics/failures?" + RANGE,
+                "/analytics/kpis", "/operational-kpi/kpis", "/analytics/ai/audits", "/ai-delivery-assistant/audits")) {
             mvc.perform(as(get("/api/v1" + path), role)).andExpect(status().isForbidden());
         }
         for (String path : List.of("/analytics/snapshots/aggregate", "/operational-kpi/snapshots/aggregate",
@@ -135,7 +173,7 @@ class AnalyticsReportControllerTest {
     }
 
     @Test void missingOrMalformedIdentityReturns401() throws Exception {
-        mvc.perform(get("/api/v1/analytics/couriers/workload")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/v1/analytics/success-rate?" + RANGE)).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/analytics/kpis").header("X-User-Role", "SYSTEM_ADMIN").header("X-User-Id", "invalid"))
                 .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/v1/analytics/kpis").header("X-User-Id", UUID.randomUUID()))
@@ -144,10 +182,10 @@ class AnalyticsReportControllerTest {
     }
 
     @Test void unexpectedDatabaseErrorsAreSafe500s() throws Exception {
-        when(reports.workload(any())).thenThrow(new IllegalStateException("SQL secret"));
-        mvc.perform(as(get("/api/v1/analytics/couriers/workload").header("X-Correlation-Id", "report-test"), "SYSTEM_ADMIN"))
+        when(reports.daily(any(), any(), any())).thenThrow(new IllegalStateException("SQL secret"));
+        mvc.perform(as(get("/api/v1/analytics/deliveries/daily?" + RANGE).header("X-Correlation-Id", "report-test"), "SYSTEM_ADMIN"))
                 .andExpect(status().isInternalServerError()).andExpect(jsonPath("$.message").value("Unable to process request"))
-                .andExpect(jsonPath("$.path").value("/api/v1/analytics/couriers/workload"))
+                .andExpect(jsonPath("$.path").value("/api/v1/analytics/deliveries/daily"))
                 .andExpect(jsonPath("$.correlationId").value("report-test"));
     }
 }

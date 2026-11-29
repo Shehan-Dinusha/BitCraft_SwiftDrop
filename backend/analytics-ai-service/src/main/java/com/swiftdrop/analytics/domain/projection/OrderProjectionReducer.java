@@ -1,6 +1,7 @@
 package com.swiftdrop.analytics.domain.projection;
 
 import com.swiftdrop.analytics.messaging.TelemetryEvent;
+import com.swiftdrop.contracts.enums.DeliveryFailureReason;
 import com.swiftdrop.contracts.enums.InternalQueueStatus;
 import com.swiftdrop.contracts.enums.PublicOrderStatus;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
@@ -92,7 +93,19 @@ public class OrderProjectionReducer {
         // Handed in at a hub: nobody carries it until a courier is assigned there.
         if (assignedAt != null && handedInAt(events).filter(at -> !at.isBefore(assignedAt)).isPresent()) courier = null;
         return new OrderProjection(orderId, createdAt, pickup, current, statusAt, district,
-                courier, assignedAt, outcome, outcomeAt, outcomeDistrict, outcomeCourier, conflict);
+                courier, assignedAt, outcome, outcomeAt, outcomeDistrict, outcomeCourier, conflict,
+                outcome == PublicOrderStatus.FAILED ? failureReason(events, outcomeAt) : null);
+    }
+
+    /**
+     * Why a parcel was not delivered: the reason of the latest failing step up to the outcome. A return that
+     * starts later carries none, so the failed attempt before it gives the reason.
+     */
+    static DeliveryFailureReason failureReason(List<TelemetryEvent> events, Instant outcomeAt) {
+        return statuses(events)
+                .filter(status -> status.failureReason() != null && !time(status.timestamp()).isAfter(outcomeAt))
+                .max(Comparator.comparing(ParcelStatusChangedEvent::timestamp))
+                .map(ParcelStatusChangedEvent::failureReason).orElse(null);
     }
 
     /**

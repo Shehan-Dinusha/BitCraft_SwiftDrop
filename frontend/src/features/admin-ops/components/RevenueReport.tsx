@@ -3,7 +3,6 @@ import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxi
 import { Link } from 'react-router-dom';
 import { Button, StatusBanner, SurfaceCard } from '@/design-system';
 import { lkr } from '@/features/cash/cashDisplay';
-import { districtLabel } from '@/features/profile/profileFormat';
 import { apiErrorMessage } from '@/services/api/apiErrorMessage';
 import { cashApi, type SriLankanDistrict } from '@/services/api/cashApi';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -28,12 +27,13 @@ export interface RevenueReportProps {
   from: string;
   to: string;
   district?: SriLankanDistrict;
-  /** An admin compares districts; a dispatcher only has their own. */
-  showDistricts: boolean;
 }
 
-/** Revenue and cash for the reporting period, from the cash ledger. */
-export function RevenueReport({ from, to, district, showDistricts }: RevenueReportProps) {
+/**
+ * Revenue for the reporting period, from the cash ledger. Where the cash is now (with couriers,
+ * at hubs, short) is on the Cash page, not here.
+ */
+export function RevenueReport({ from, to, district }: RevenueReportProps) {
   const userId = useAuthStore((state) => state.user?.id);
   const report = useQuery({
     queryKey: ['cash-report', userId, district ?? 'all', from, to],
@@ -42,13 +42,12 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
     retry: false
   });
   const { data } = report;
-  const notBanked = data ? data.withCouriers + data.toCount + data.atHub : 0;
 
   return (
     <section aria-labelledby="revenue-heading" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 id="revenue-heading" className="text-h2 text-primary">
-          Revenue and cash
+          Revenue
         </h2>
         <Link to="/ops/cash" className="text-label text-brand-primary hover:underline">
           Open Cash
@@ -73,7 +72,7 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
       {data && (
         <>
           <div className="grid gap-4 sm:grid-cols-3">
-            <Tile
+            <MoneyTile
               label="Revenue"
               amount={data.revenue}
               detail={
@@ -82,16 +81,12 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
                   : `${data.parcels} parcels`
               }
             />
-            <Tile
-              label="Not banked yet"
-              amount={notBanked}
-              detail={`Couriers ${lkr(data.withCouriers)} · hubs ${lkr(data.toCount + data.atHub)}`}
+            <MoneyTile
+              label="Average fee"
+              amount={data.parcels ? (data.revenue + data.refunds) / data.parcels : 0}
+              detail="Per parcel picked up"
             />
-            <Tile
-              label="Shortages"
-              amount={data.shortage}
-              detail={data.excess > 0 ? `${lkr(data.excess)} over` : 'Missing when counted'}
-            />
+            <MoneyTile label="Refunds" amount={data.refunds} detail="Lost or damaged parcels" />
           </div>
 
           <SurfaceCard density="compact" className="rounded-xl shadow-sm">
@@ -156,29 +151,22 @@ export function RevenueReport({ from, to, district, showDistricts }: RevenueRepo
               />
             </details>
           </SurfaceCard>
-
-          {showDistricts && data.districts.length > 0 && (
-            <SurfaceCard density="compact" className="rounded-xl shadow-sm">
-              <h3 className="p-2 text-base font-semibold">By district</h3>
-              <Table
-                caption="Revenue and last-mile deliveries by district"
-                head={['District', 'Parcels', 'Revenue', 'Delivered for other districts']}
-                rows={data.districts.map((row) => [
-                  districtLabel(row.district),
-                  row.parcels.toLocaleString(),
-                  lkr(row.revenue),
-                  row.lastMileDelivered.toLocaleString()
-                ])}
-              />
-            </SurfaceCard>
-          )}
         </>
       )}
     </section>
   );
 }
 
-function Tile({ label, amount, detail }: { label: string; amount: number; detail: string }) {
+/** One amount with what it is made of. */
+export function MoneyTile({
+  label,
+  amount,
+  detail
+}: {
+  label: string;
+  amount: number;
+  detail: string;
+}) {
   return (
     <SurfaceCard density="compact" className="rounded-xl shadow-sm">
       <div className="p-2">
