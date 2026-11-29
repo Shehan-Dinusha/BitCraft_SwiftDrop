@@ -35,6 +35,13 @@ describe('AnalyticsDashboardPage', () => {
       failureRatePercent: 13.21
     });
     vi.spyOn(cashApi, 'report').mockRejectedValue(new Error('not in this test'));
+    vi.spyOn(analyticsAiApi, 'getFailureReasons').mockResolvedValue({
+      from: '2026-11-23',
+      to: '2026-11-29',
+      timezone: 'Asia/Colombo',
+      failed: 7,
+      causes: [{ cause: 'WRONG_ADDRESS', failed: 7 }]
+    });
     vi.spyOn(analyticsAiApi, 'getDistrictResults').mockResolvedValue({
       from: '2026-11-23',
       to: '2026-11-29',

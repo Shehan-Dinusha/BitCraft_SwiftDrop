@@ -110,6 +110,25 @@ class AnalyticsReportControllerTest {
         verifyNoInteractions(reports);
     }
 
+    @Test void failureCausesFollowTheReportDistrictAndSumToTheFailedTotal() throws Exception {
+        var causes = new java.util.LinkedHashMap<com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause, Long>();
+        causes.put(com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause.RECIPIENT_UNAVAILABLE, 3L);
+        causes.put(com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause.WRONG_ADDRESS, 1L);
+        when(reports.failureCauses(eq(DATE), eq(DATE), any())).thenReturn(causes);
+
+        mvc.perform(as(get("/api/v1/analytics/failures?" + RANGE + "&district=COLOMBO"), "DISPATCHER"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.failed").value(4))
+                .andExpect(jsonPath("$.data.causes[0].cause").value("RECIPIENT_UNAVAILABLE"))
+                .andExpect(jsonPath("$.data.causes[1].failed").value(1));
+        mvc.perform(as(get("/api/v1/analytics/failures?" + RANGE + "&district=GALLE"), "SYSTEM_ADMIN"))
+                .andExpect(status().isOk());
+        mvc.perform(as(get("/api/v1/analytics/failures?" + RANGE), "SYSTEM_ADMIN")).andExpect(status().isOk());
+        verify(reports).failureCauses(DATE, DATE, SriLankanDistrict.KANDY);
+        verify(reports).failureCauses(DATE, DATE, SriLankanDistrict.GALLE);
+        verify(reports).failureCauses(DATE, DATE, null);
+    }
+
     @Test void onlyTheAdminComparesDistricts() throws Exception {
         when(reports.districtResults(DATE, DATE)).thenReturn(List.of(new AnalyticsReportService.DistrictResult(
                 SriLankanDistrict.GALLE, 5, new AnalyticsReportService.OutcomeTotals(3, 1))));
@@ -147,7 +166,7 @@ class AnalyticsReportControllerTest {
     @ValueSource(strings = {"CUSTOMER", "MERCHANT", "COURIER", "UNKNOWN", "ADMIN_OPS"})
     void everyOperationalRouteAndAliasRejectsDisallowedRoles(String role) throws Exception {
         for (String path : List.of("/analytics/deliveries/daily", "/analytics/success-rate", "/analytics/couriers/workload",
-                "/analytics/districts?" + RANGE, "/analytics/couriers/results?" + RANGE,
+                "/analytics/districts?" + RANGE, "/analytics/couriers/results?" + RANGE, "/analytics/failures?" + RANGE,
                 "/analytics/kpis", "/analytics/couriers", "/analytics/couriers/00000000-0000-0000-0000-000000000001",
                 "/operational-kpi/kpis", "/operational-kpi/couriers", "/operational-kpi/couriers/00000000-0000-0000-0000-000000000001",
                 "/analytics/ai/audits", "/ai-delivery-assistant/audits")) {

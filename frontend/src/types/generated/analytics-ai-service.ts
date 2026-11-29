@@ -85,6 +85,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/analytics/failures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Why parcels were not delivered, by cause, for DISPATCHER or SYSTEM_ADMIN
+         * @description Inclusive Asia/Colombo dates, maximum 90 days. Failed outcomes (the Failed total of the success rate) of the district handling the parcel when it ended, grouped by cause. The cause is the reason of the latest failing step up to the outcome; NOT_RECORDED when none was given. Causes without failures are left out; most first.
+         */
+        get: operations["failureReasons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/analytics/districts": {
         parameters: {
             query?: never;
@@ -649,6 +669,37 @@ export interface components {
             /** Format: date-time */
             timestamp: string;
         };
+        FailureReasonsResponse: {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @constant */
+            timezone: "Asia/Colombo";
+            /**
+             * Format: int64
+             * @description Sum of the causes
+             */
+            failed: number;
+            causes: components["schemas"]["FailureCauseCount"][];
+        };
+        FailureCauseCount: {
+            cause: components["schemas"]["FailureCause"];
+            /** Format: int64 */
+            failed: number;
+        };
+        /**
+         * @description Why a parcel was not delivered. NOT_RECORDED means no reason was given.
+         * @enum {string}
+         */
+        FailureCause: "RECIPIENT_UNAVAILABLE" | "WRONG_ADDRESS" | "REFUSED" | "NO_ACCESS" | "LOST_OR_DAMAGED" | "WEATHER" | "OTHER" | "NOT_RECORDED";
+        ApiResponseFailureReasons: {
+            success: boolean;
+            message: string;
+            data: components["schemas"]["FailureReasonsResponse"];
+            /** Format: date-time */
+            timestamp: string;
+        };
         DistrictResultsResponse: {
             /** Format: date */
             from: string;
@@ -1174,6 +1225,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ApiResponseDeliverySuccessRate"];
+                };
+            };
+            400: components["responses"]["InvalidReportRequest"];
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["ReportFailure"];
+        };
+    };
+    failureReasons: {
+        parameters: {
+            query: {
+                /** @description First included Asia/Colombo date; range must contain 1 to 90 inclusive days. */
+                from: components["parameters"]["FromDate"];
+                /** @description Last included Asia/Colombo date; must be on or after from. */
+                to: components["parameters"]["ToDate"];
+                /** @description For a SYSTEM_ADMIN, one district (omit it for the whole island). Ignored for a DISPATCHER, who always gets their own district. */
+                district?: components["parameters"]["ReportDistrict"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Failed outcomes by cause */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseFailureReasons"];
                 };
             };
             400: components["responses"]["InvalidReportRequest"];

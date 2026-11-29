@@ -1,5 +1,6 @@
 package com.swiftdrop.analytics;
 
+import com.swiftdrop.analytics.dto.FailureReasonsResponse.FailureCause;
 import com.swiftdrop.analytics.service.AnalyticsReportService;
 import com.swiftdrop.analytics.service.AnalyticsReportService.CourierResult;
 import com.swiftdrop.analytics.service.AnalyticsReportService.DistrictResult;
@@ -99,6 +100,33 @@ class ResultsReportIT {
                         org.assertj.core.groups.Tuple.tuple("Idle Courier", 0L, 0L));
         assertThat(reports.courierResults(DAY, DAY, SriLankanDistrict.KANDY)).extracting(CourierResult::courierName)
                 .containsExactly("Amali Perera", "Kandy Courier");
+    }
+
+    @Test
+    @DisplayName("Failure causes: failed outcomes of the period and district, duplicate codes together, most first")
+    void failureCauses() {
+        failed("COLOMBO", IN_PERIOD, "CUSTOMER_UNAVAILABLE");
+        failed("COLOMBO", IN_PERIOD, "RECIPIENT_UNAVAILABLE");
+        failed("COLOMBO", IN_PERIOD, "LOST");
+        failed("COLOMBO", IN_PERIOD, null);
+        failed("KANDY", IN_PERIOD, "WRONG_ADDRESS");
+        failed("COLOMBO", NEXT_DAY, "WRONG_ADDRESS");
+        order("COLOMBO", IN_PERIOD, "DELIVERED", "COLOMBO", nuwan, null);
+
+        assertThat(reports.failureCauses(DAY, DAY, SriLankanDistrict.COLOMBO)).containsExactly(
+                java.util.Map.entry(FailureCause.RECIPIENT_UNAVAILABLE, 2L),
+                java.util.Map.entry(FailureCause.LOST_OR_DAMAGED, 1L),
+                java.util.Map.entry(FailureCause.NOT_RECORDED, 1L));
+        assertThat(reports.failureCauses(DAY, DAY, null)).containsEntry(FailureCause.WRONG_ADDRESS, 1L)
+                .containsEntry(FailureCause.RECIPIENT_UNAVAILABLE, 2L).hasSize(4);
+    }
+
+    private void failed(String district, Instant at, String reason) {
+        jdbc.update("""
+                INSERT INTO analytics_order_projection (order_id, created_at, pickup_district, outcome, outcome_at,
+                    outcome_district, outcome_reason)
+                VALUES (?, ?, ?, 'FAILED', ?, ?, ?)
+                """, UUID.randomUUID(), Timestamp.from(at), district, Timestamp.from(at), district, reason);
     }
 
     private void courier(UUID id, String name, String district) {

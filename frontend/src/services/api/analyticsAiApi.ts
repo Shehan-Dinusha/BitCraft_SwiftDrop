@@ -34,6 +34,18 @@ export const analyticsAiApi = {
     );
     return res.data.data;
   },
+  getFailureReasons: async (
+    from: string,
+    to: string,
+    district?: SriLankanDistrict,
+    signal?: AbortSignal
+  ) => {
+    const res = await apiClient.get<components['schemas']['ApiResponseFailureReasons']>(
+      '/v1/analytics/failures',
+      { params: { from, to, district }, signal }
+    );
+    return res.data.data;
+  },
   /** SYSTEM_ADMIN only: every district side by side. */
   getDistrictResults: async (from: string, to: string, signal?: AbortSignal) => {
     const res = await apiClient.get<components['schemas']['ApiResponseDistrictResults']>(
