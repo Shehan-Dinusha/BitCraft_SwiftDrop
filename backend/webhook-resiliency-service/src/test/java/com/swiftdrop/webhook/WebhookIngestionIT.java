@@ -1,9 +1,25 @@
 package com.swiftdrop.webhook;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.rabbitmq.client.GetResponse;
+import com.swiftdrop.contracts.enums.DeliveryState;
+import com.swiftdrop.contracts.enums.InternalQueueStatus;
+import com.swiftdrop.contracts.enums.OrderSpeed;
+import com.swiftdrop.contracts.enums.PublicOrderStatus;
+import com.swiftdrop.contracts.enums.SriLankanDistrict;
+import com.swiftdrop.contracts.events.EventRoutingKeys;
+import com.swiftdrop.contracts.events.delivery.ParcelStatusChangedEvent;
+import com.swiftdrop.contracts.events.order.OrderCancelledEvent;
+import com.swiftdrop.contracts.events.order.OrderCreatedEvent;
 import com.swiftdrop.webhook.config.RabbitMQConfig;
+import com.swiftdrop.webhook.delivery.ClaimedDelivery;
+import com.swiftdrop.webhook.delivery.PayloadSource;
+import com.swiftdrop.webhook.delivery.WebhookPayloadFactory;
+import com.swiftdrop.webhook.domain.repository.DeliveryJobRepository;
+import com.swiftdrop.webhook.domain.repository.InboundEventRepository;
+import com.swiftdrop.webhook.domain.repository.OrderMerchantMappingRepository;
 import com.swiftdrop.webhook.domain.entity.WebhookEndpoint;
 import com.swiftdrop.webhook.domain.repository.WebhookEndpointRepository;
 import com.swiftdrop.webhook.security.TestKeyrings;
@@ -24,6 +40,7 @@ import org.springframework.amqp.rabbit.core.RabbitAdmin;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.amqp.rabbit.listener.RabbitListenerEndpointRegistry;
 import org.springframework.amqp.rabbit.support.DefaultMessagePropertiesConverter;
+import org.springframework.amqp.support.converter.Jackson2JsonMessageConverter;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -430,6 +447,124 @@ class WebhookIngestionIT {
         assertThat(deliveryEndpoints(outbound)).isEmpty();
     }
 
+    // --- K. Real producer event shapes (R0: upstream fixes of PR #212) -----------------------------------------
+    //
+    // Built from the shared contract records with the producers' JSON converter (Jackson2JsonMessageConverter),
+    // in the order and with the fields customer-order-service and delivery-execution-service publish them, and sent
+    // through the real broker topology.
+
+    @Test
+    void cancellationAfterPickupAssignmentReachesTheMerchantOnceInOrder() throws Exception {
+        UUID merchant = UUID.randomUUID();
+        WebhookEndpoint endpoint = endpoint(merchant, STATUS, true);
+        UUID orderId = UUID.randomUUID();
+        String trackingNumber = "SD-COL-20261129-4821";
+        Instant booked = Instant.parse("2026-11-29T08:00:00.123456Z");
+        UUID bookingCorrelation = UUID.randomUUID();
+        UUID assignmentCorrelation = UUID.randomUUID();
+        UUID cancelCorrelation = UUID.randomUUID();
+
+        // customer-order-service OrderEventPublisher.publishOrderCreated: order.created, then null -> CREATED.
+        publishEvent(EventRoutingKeys.ORDER_CREATED, new OrderCreatedEvent(UUID.randomUUID(), bookingCorrelation,
+                orderId, trackingNumber, merchant, merchant, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY,
+                OrderSpeed.STANDARD, null, null, "LKR", booked, null, null, null, null));
+        ParcelStatusChangedEvent created = new ParcelStatusChangedEvent(UUID.randomUUID(), bookingCorrelation,
+                trackingNumber, orderId, merchant, null, PublicOrderStatus.CREATED, InternalQueueStatus.CREATED,
+                SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, null, booked);
+        publishEvent(EventRoutingKeys.PARCEL_STATUS_CHANGED, created);
+
+        // delivery-execution-service, on dispatch.courier.assigned: CREATED -> ASSIGNED, carrying the assignment's
+        // correlation id (dispatch no longer publishes its own PICKUP_ASSIGNED). A later reassignment reports
+        // ASSIGNED -> ASSIGNED, which changes no public status.
+        ParcelStatusChangedEvent assigned = deliveryStatusEvent(orderId, trackingNumber, merchant,
+                DeliveryState.CREATED, DeliveryState.ASSIGNED, assignmentCorrelation, booked.plusSeconds(60));
+        ParcelStatusChangedEvent reassigned = deliveryStatusEvent(orderId, trackingNumber, merchant,
+                DeliveryState.ASSIGNED, DeliveryState.ASSIGNED, UUID.randomUUID(), booked.plusSeconds(90));
+        publishEvent(EventRoutingKeys.PARCEL_STATUS_CHANGED, assigned);
+        publishEvent(EventRoutingKeys.PARCEL_STATUS_CHANGED, reassigned);
+
+        // customer-order-service publishOrderCancelled (a dispatcher's cancel, or a rejected fee revision), after the
+        // fix: order.cancelled, then the status event with the status from before the cancellation.
+        publishEvent(EventRoutingKeys.ORDER_CANCELLED, new OrderCancelledEvent(UUID.randomUUID(), cancelCorrelation,
+                orderId, merchant, "Customer rejected courier fee revision of LKR 950.00", "CUSTOMER",
+                booked.plusSeconds(120)));
+        ParcelStatusChangedEvent cancelled = new ParcelStatusChangedEvent(UUID.randomUUID(), cancelCorrelation,
+                trackingNumber, orderId, merchant, PublicOrderStatus.PICKUP_ASSIGNED, PublicOrderStatus.CANCELLED,
+                InternalQueueStatus.CANCELLED, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, null,
+                booked.plusSeconds(120));
+        publishEvent(EventRoutingKeys.PARCEL_STATUS_CHANGED, cancelled);
+        awaitInbound(barrier());
+
+        // The assignment is ingested; the cancellation is accepted, not dropped as NO_CHANGE, and is its own event.
+        for (ParcelStatusChangedEvent event : List.of(created, assigned, cancelled)) {
+            assertThat(inboundStatus(event.eventId())).as(event.newPublicStatus().name()).isEqualTo("RESOLVED");
+            assertThat(inboundMerchant(event.eventId())).isEqualTo(merchant.toString());
+            assertThat(deliveryEndpoints(event.eventId())).as(event.newPublicStatus().name())
+                    .containsExactly(endpoint.getEndpointId());
+            // The webhook service keeps the producer's correlation id; it never makes one up.
+            assertThat(jdbc.queryForObject("SELECT correlation_id FROM inbound_events WHERE event_id = ?",
+                    UUID.class, event.eventId())).isEqualTo(event.correlationId());
+        }
+        assertThat(count("SELECT count(*) FROM inbound_events WHERE event_id = ?", reassigned.eventId())).isZero();
+        // order.cancelled and dispatch.courier.assigned are not bound to this service: the status events above are
+        // the only path, so exactly one webhook per public status change.
+        assertThat(count("SELECT count(*) FROM inbound_events WHERE order_id = ?", orderId)).isEqualTo(4);
+        assertThat(count("""
+                SELECT count(*) FROM webhook_deliveries d JOIN inbound_events e ON e.event_id = d.inbound_event_id
+                WHERE e.order_id = ? AND e.event_type = 'parcel.status.changed'
+                """, orderId)).isEqualTo(3);
+        assertThat(count("SELECT count(*) FROM webhook_deliveries WHERE merchant_id <> ?", merchant)).isZero();
+        assertThat(dlqDepth()).isZero();
+
+        // The body the worker would sign and send, built the way DeliveryProcessor builds it.
+        JsonNode body = mapper.readTree(context.getBean(WebhookPayloadFactory.class).buildBytes(PayloadSource.from(
+                context.getBean(InboundEventRepository.class).findById(cancelled.eventId()).orElseThrow(),
+                context.getBean(OrderMerchantMappingRepository.class).findById(orderId).orElseThrow())));
+        assertThat(body.path("id").asText()).isEqualTo(cancelled.eventId().toString());
+        assertThat(body.path("type").asText()).isEqualTo(STATUS);
+        assertThat(body.path("apiVersion").asInt()).isEqualTo(1);
+        assertThat(Instant.parse(body.path("occurredAt").asText())).isEqualTo(booked.plusSeconds(120));
+        JsonNode data = body.path("data");
+        assertThat(data.path("orderId").asText()).isEqualTo(orderId.toString());
+        assertThat(data.path("trackingNumber").asText()).isEqualTo(trackingNumber);
+        assertThat(data.path("status").asText()).isEqualTo("CANCELLED");
+        assertThat(data.path("previousStatus").asText()).isEqualTo("PICKUP_ASSIGNED");
+        assertThat(data.path("failureReason").isNull()).isTrue();
+        assertThat(body.toString()).doesNotContain(merchant.toString()).doesNotContain(cancelCorrelation.toString())
+                .doesNotContain("internalSubStatus").doesNotContain("COLOMBO");
+
+        // Ordering per endpoint and order: only the oldest open job is claimable; the cancellation comes last.
+        DeliveryJobRepository jobs = context.getBean(DeliveryJobRepository.class);
+        List<UUID> sentInOrder = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            List<ClaimedDelivery> claimed = jobs.claimDue("r0-it", Duration.ofMinutes(1), 10, 3);
+            assertThat(claimed).hasSize(1);
+            sentInOrder.add(claimed.getFirst().inboundEventId());
+            jdbc.update("UPDATE webhook_deliveries SET status = 'SUCCEEDED', lease_owner = NULL, "
+                    + "lease_expires_at = NULL WHERE delivery_id = ?", claimed.getFirst().deliveryId());
+        }
+        assertThat(sentInOrder).containsExactly(created.eventId(), assigned.eventId(), cancelled.eventId());
+    }
+
+    @Test
+    void preFixCancellationShapeIsStillDroppedAsNoChange() {
+        // Before PR #212 the order service read the status after setting it, so cancellations arrived as
+        // CANCELLED -> CANCELLED. That shape is, by design, no change: this is why the upstream fix was needed.
+        UUID merchant = UUID.randomUUID();
+        endpoint(merchant, STATUS, true);
+        UUID orderId = UUID.randomUUID();
+        ingest(CREATED, orderCreated(orderId, merchant));
+        ObjectNode broken = status(orderId, "CANCELLED");
+        broken.put("previousPublicStatus", "CANCELLED");
+
+        IngestionResult result = ingest(STATUS, broken);
+
+        assertThat(result.outcome()).isEqualTo(IngestionResult.Outcome.NO_CHANGE);
+        assertThat(deliveryEndpoints(broken)).isEmpty();
+        assertThat(count("SELECT count(*) FROM inbound_events WHERE event_id = ?::uuid",
+                broken.get("eventId").asText())).isZero();
+    }
+
     @Test
     void customerOrderThatNamesAShopNeverReachesTheShop() {
         UUID shop = UUID.randomUUID();
@@ -643,6 +778,21 @@ class WebhookIngestionIT {
         template.send(RabbitMQConfig.EVENTS_EXCHANGE, routingKey, message(tree));
     }
 
+    /** Sends a contract record as the producers do: Jackson2JsonMessageConverter over a Spring Boot ObjectMapper. */
+    private void publishEvent(String routingKey, Object event) {
+        template.send(RabbitMQConfig.EVENTS_EXCHANGE, routingKey,
+                new Jackson2JsonMessageConverter(mapper).toMessage(event, new MessageProperties()));
+    }
+
+    /** The status event delivery-execution-service's {@code PublishStateTransitionAction} builds for a transition. */
+    private static ParcelStatusChangedEvent deliveryStatusEvent(UUID orderId, String trackingNumber, UUID customerId,
+                                                                DeliveryState from, DeliveryState to,
+                                                                UUID correlationId, Instant at) {
+        return new ParcelStatusChangedEvent(UUID.randomUUID(), correlationId, trackingNumber, orderId, customerId,
+                PublicOrderStatus.fromDeliveryState(from), PublicOrderStatus.fromDeliveryState(to),
+                InternalQueueStatus.fromDeliveryState(to), SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, null, at);
+    }
+
     private DecodedInboundEvent decode(String routingKey, ObjectNode tree) {
         Message message = message(tree);
         message.getMessageProperties().setReceivedRoutingKey(routingKey);
@@ -700,18 +850,30 @@ class WebhookIngestionIT {
     }
 
     private String inboundStatus(ObjectNode event) {
-        return jdbc.queryForObject("SELECT processing_status FROM inbound_events WHERE event_id = ?::uuid",
-                String.class, event.get("eventId").asText());
+        return inboundStatus(UUID.fromString(event.get("eventId").asText()));
+    }
+
+    private String inboundStatus(UUID eventId) {
+        return jdbc.queryForObject("SELECT processing_status FROM inbound_events WHERE event_id = ?",
+                String.class, eventId);
     }
 
     private String inboundMerchant(ObjectNode event) {
-        return jdbc.queryForObject("SELECT merchant_id::text FROM inbound_events WHERE event_id = ?::uuid",
-                String.class, event.get("eventId").asText());
+        return inboundMerchant(UUID.fromString(event.get("eventId").asText()));
+    }
+
+    private String inboundMerchant(UUID eventId) {
+        return jdbc.queryForObject("SELECT merchant_id::text FROM inbound_events WHERE event_id = ?",
+                String.class, eventId);
     }
 
     private List<UUID> deliveryEndpoints(ObjectNode event) {
-        return jdbc.queryForList("SELECT endpoint_id FROM webhook_deliveries WHERE inbound_event_id = ?::uuid",
-                UUID.class, event.get("eventId").asText());
+        return deliveryEndpoints(UUID.fromString(event.get("eventId").asText()));
+    }
+
+    private List<UUID> deliveryEndpoints(UUID eventId) {
+        return jdbc.queryForList("SELECT endpoint_id FROM webhook_deliveries WHERE inbound_event_id = ?",
+                UUID.class, eventId);
     }
 
     private long count(String sql, Object... args) {
