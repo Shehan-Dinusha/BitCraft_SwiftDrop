@@ -28,8 +28,19 @@ public class WebhookEndpoint {
     @Column(name = "target_url", nullable = false, length = 500)
     private String targetUrl;
 
-    @Column(name = "secret_key", nullable = false, length = 128)
-    private String secretKey;
+    // The signing secret, encrypted (Step 15). The legacy plaintext column secret_key is deliberately not mapped:
+    // nothing in the application can read or write a plaintext secret. Use EndpointSecretService.
+    // Written by JPA only on INSERT (a new endpoint). Afterwards only EndpointSecretRepository's compare-and-swap SQL
+    // changes them (startup encryption, key rotation): updatable = false stops an ordinary entity save, such as a
+    // status change, from writing back the form it loaded over a newer re-encryption.
+    @Column(name = "secret_key_id", length = 32, updatable = false)
+    private String secretKeyId;
+
+    @Column(name = "secret_nonce", updatable = false)
+    private byte[] secretNonce;
+
+    @Column(name = "secret_ciphertext", updatable = false)
+    private byte[] secretCiphertext;
 
     @Column(name = "subscribed_events", nullable = false, length = 255)
     @Builder.Default

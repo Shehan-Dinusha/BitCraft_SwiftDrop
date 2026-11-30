@@ -5,6 +5,7 @@ import { Modal } from '@/design-system/primitives/Modal';
 import { StatusBanner } from '@/design-system/components/StatusBanner/StatusBanner';
 import { Checkbox } from '@/design-system';
 import { FailedDeliveriesTable } from '../components/FailedDeliveriesTable';
+import { DeliveryHistoryTable } from '../components/DeliveryHistoryTable';
 import { Link } from 'react-router-dom';
 import {
   webhookApi,
@@ -24,6 +25,7 @@ import {
   Activity,
   History,
   AlertTriangle,
+  ListOrdered,
   RefreshCw
 } from 'lucide-react';
 
@@ -369,6 +371,14 @@ export function WebhookResiliencyConsolePage() {
             })}
           </div>
         )}
+      </section>
+
+      <section className="space-y-3 pt-4">
+        <h2 className="flex items-center gap-2 text-sm font-bold text-primary">
+          <ListOrdered className="h-4 w-4 text-brand-primary" />
+          Delivery history
+        </h2>
+        <DeliveryHistoryTable endpoints={endpoints} />
       </section>
 
       <section className="space-y-3 pt-4">

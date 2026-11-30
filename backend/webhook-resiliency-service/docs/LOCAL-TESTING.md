@@ -159,6 +159,33 @@ docker run --rm -v "${PWD}\backend:/workspace" -v "$env:USERPROFILE\.m2:/root/.m
   maven:3-eclipse-temurin-25 mvn -B -q --no-transfer-progress -pl webhook-resiliency-service -am -DskipTests compile
 ```
 
+### 2.2a Secret keyring (required since Step 15)
+
+The service encrypts every merchant signing secret at rest (AES-256-GCM) and **refuses to start** without a valid
+`WEBHOOK_SECRET_KEYRING`. Compose passes it from your local `.env`; the service itself has no default key.
+
+`.env.example` leaves it empty on purpose: the repository is public, so no working key is committed. Each
+developer makes their own once and puts it in their local `.env` (one line, single-quoted), then rebuilds. A local
+key is for local data only: never reuse it for staging or production (AKS gets its own keyring, see the runbook).
+
+```powershell
+# repo root (Git Bash prints it; openssl ships with Git for Windows)
+bash scripts/generate-webhook-keyring.sh
+# → {"activeKeyId":"v1","keys":{"v1":"<base64>"}}  →  WEBHOOK_SECRET_KEYRING='<that line>' in .env
+```
+
+- **Keep that value.** On its first start with Step 15 the service encrypts the local database's existing plaintext
+  secrets with it (log: `Webhook signing secrets at startup: N plaintext encrypted, ...`). With another keyring they
+  are unreadable: startup refuses if a key id is missing, and a different key under the same id fails each delivery.
+- Check the stored form (no plaintext, one key id):
+  `docker exec swiftdrop-webhook-postgres psql -U swiftdrop -d swiftdrop_webhook -c "SELECT secret_key IS NULL AS no_plaintext, secret_key_id, octet_length(secret_nonce) AS nonce_bytes FROM webhook_endpoints;"`
+- Rotate locally: add a second key (`bash scripts/generate-webhook-keyring.sh --key`) as `v2` next to `v1`, set
+  `activeKeyId` to `v2`, recreate the container (`docker compose --profile apps up -d --no-deps webhook-resiliency-service`).
+  Startup moves every secret to `v2` and logs `0 still under other keys`; then `v1` may be removed. Full procedure,
+  backups and restore: [operations runbook](../../../docs/deployment/OPERATIONS-RUNBOOK.md) ("Webhook secret keyring").
+- Signing is unchanged: a merchant still verifies with the secret shown once at registration. The keyring only
+  encrypts that secret in the database.
+
 ### 2.3 A receiver for the webhooks
 
 Pick one:
@@ -236,6 +263,35 @@ $RabbitAuth = @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Enco
 (Invoke-RestMethod http://localhost:15672/api/queues/%2F/dlq.webhook.events.queue -Headers $RabbitAuth).messages
 ```
 
+### 2.4a Delivery metrics (Step 16)
+
+The service exposes Micrometer meters on `/actuator/metrics` (loopback port only; never through the gateway):
+
+```powershell
+$M = 'http://localhost:8087/actuator/metrics'
+Invoke-RestMethod "$M/webhook.delivery.attempts"                         # all stored attempts, with the tag values seen
+Invoke-RestMethod "$M/webhook.delivery.attempts?tag=outcome:retry"       # outcome: succeeded | retry | permanent_failure | exhausted
+Invoke-RestMethod "$M/webhook.delivery.attempts?tag=errorClass:HTTP_SERVER_ERROR"
+Invoke-RestMethod "$M/webhook.delivery.latency"                          # timer, seconds: COUNT, TOTAL_TIME, MAX
+Invoke-RestMethod "$M/webhook.delivery.due"                              # eligible now (claim rules, all pods)
+Invoke-RestMethod "$M/webhook.delivery.due.oldest.age"                   # seconds since the oldest eligible became due
+Invoke-RestMethod "$M/webhook.inbound.awaiting.merchant"                 # events waiting for their order.created
+Invoke-RestMethod "$M/webhook.delivery.dead"                             # deliveries in DEAD
+```
+
+- `webhook.delivery.attempts` counts each **stored** attempt once, after its transaction commits: a stale worker
+  result is not counted, and a lost lease is counted once as `errorClass=UNKNOWN` by lease recovery (not timed).
+  Test pings are not counted. It is an **in-memory operational counter**, not a record: per pod, zero after every
+  restart, and an attempt is missed if the process dies between the commit and the after-commit callback. For exact
+  numbers query `webhook_delivery_attempts`.
+- The four gauges share one database query, refreshed at most every `webhook.metrics.backlog-refresh` (15 s), so a
+  value can be up to 15 s old. `due` counts the rows the worker's claim query treats as eligible (due, under the
+  attempt limit, endpoint active, not behind an older active job of the same endpoint and order), across all pods. It
+  does **not** consider free worker capacity, the one-per-endpoint limit, the claim batch size or rows another claimer
+  holds locked, so it is the waiting backlog, not what a worker could take this instant. A gauge reads `NaN` when its
+  query failed.
+- Expected after a successful delivery: `attempts{outcome=succeeded,errorClass=none}` +1 and one latency sample.
+
 ### 2.5 The webhook API without the frontend
 
 The service trusts gateway-style identity headers on its loopback port. Use a merchant id **per test session**, so you
@@ -255,6 +311,9 @@ Invoke-RestMethod "$Wh/subscriptions" -Headers $AsMerchant                      
 Invoke-RestMethod -Method Post "$Wh/subscriptions/$EndpointId/test" -Headers $AsMerchant     # Test Ping
 Invoke-RestMethod "$Wh/subscriptions/$EndpointId/attempts" -Headers $AsMerchant              # attempts (pings + deliveries)
 Invoke-RestMethod -Method Patch "$Wh/subscriptions/$EndpointId/status?active=false" -Headers $AsMerchant   # pause
+Invoke-RestMethod "$Wh/deliveries?size=20&page=0" -Headers $AsMerchant                      # every delivery, newest first (paged)
+Invoke-RestMethod "$Wh/deliveries?status=RETRY" -Headers $AsMerchant                        # filters: status, endpointId, orderId
+Invoke-RestMethod "$Wh/deliveries/<deliveryId>" -Headers $AsMerchant                        # one delivery + its attempts (404 for another merchant's)
 Invoke-RestMethod "$Wh/deliveries/failed" -Headers $AsMerchant                               # DEAD deliveries
 Invoke-RestMethod -Method Post "$Wh/deliveries/failed/<deliveryId>/replay" -Headers $AsMerchant   # 202
 Invoke-RestMethod -Method Post "$Wh/deliveries/failed/replay" -Headers $AsMerchant           # replay all, returns a count
@@ -268,7 +327,8 @@ For the local mock use `targetUrl = 'http://host.docker.internal:9090/hook'` (al
 the Vite dev server sends `/api/v1/webhooks/**` straight to `localhost:8087` with the fixed identity
 `X-User-Role: MERCHANT`, `X-Merchant-Id: 00000000-0000-4000-8000-0000000000a1`. It matches the console route
 `/merchant/webhooks`, which is MERCHANT-only since PR #179. Open http://localhost:5173/merchant/webhooks: endpoints,
-Test Ping, the attempts dialog, event checkboxes and the **Failed events** table with Replay / Replay all.
+Test Ping, the attempts dialog, event checkboxes, the **Delivery history** table (status filter, pages of 20,
+an Attempts drawer per delivery) and the **Failed events** table with Replay / Replay all.
 `/merchant/api-guide` is a static page and works too. To view another merchant (a test merchant, or a real one from
 Method B), create `frontend/.env.webhook-dev.local` (gitignored) with `WEBHOOK_DEV_MERCHANT_ID=<uuid>` and restart.
 
@@ -391,7 +451,8 @@ comes from the order's `order.created`, not from the status event.
 | a second `order.created` for the same order naming another merchant | rejected to `dlq.webhook.events.queue`; first owner kept **[test]** |
 
 Isolation check: register endpoints for two test merchants, publish events for M1's order, and confirm M2's receiver
-gets nothing and `GET /deliveries/failed` as M2 never lists M1's rows.
+gets nothing, `GET /deliveries` and `GET /deliveries/failed` as M2 never list M1's rows, and
+`GET /deliveries/<M1 delivery id>` as M2 answers 404.
 
 ### 3.4 Duplicates, out-of-order, rejected messages
 
@@ -625,7 +686,8 @@ Invoke-Sd POST "/api/v1/orders/$($O.orderId)/cancel" @{ reason = 'Shop cancelled
 2. `trackingNumber` in every body equals `$O.trackingNumber`; `merchantOrderReference` is `null` (Step 18 is blocked).
 3. SQL from 2.4 with `$O.orderId`: every webhook row is `SUCCEEDED`; inbox rows have `processing_status = RESOLVED`
    and `merchant_id = $MerchantId`.
-4. The console (as `shop.owner`) → Webhooks → Attempts shows the deliveries; **Failed events** is empty.
+4. The console (as `shop.owner`) → Webhooks → **Delivery history** lists one `Delivered` row per webhook, and its
+   Attempts drawer shows attempt 1 with HTTP 2xx; **Failed events** is empty.
 5. A customer booking (`POST /api/v1/orders` as a CUSTOMER, even with `merchantId` in the body) produces **no**
    webhook for the shop: the order service drops the field and the webhook service records `NO_MERCHANT`.
 

@@ -150,8 +150,19 @@ webhook-resiliency-service encrypts each merchant's webhook signing secret with 
 
 - New secrets are encrypted with `activeKeyId`. Every stored secret records the id of the key that encrypted it, so older keys stay in the keyring until nothing uses them.
 - Key ids match `^[a-z0-9-]{1,32}$` (`v1`, `v2`, ...). Never reuse an id for a different key.
-- `helm upgrade` refuses a malformed keyring: bad JSON, a key that is not 32 bytes, a bad id, or an `activeKeyId` that is not one of the keys. Once encryption ships, the service checks the same rules at startup and refuses to start without a keyring. There is no generated or fallback key.
-- **Losing the keyring makes every stored signing secret unreadable**, and every merchant has to rotate their endpoint secret. Keep `values-secrets.yaml` in a password manager, apart from the database backups. A restored webhook database needs the keyring that was live when the backup was taken, or a later one that still holds the same key ids.
+- `helm upgrade` refuses a malformed keyring: bad JSON, a key that is not 32 bytes, a bad id, or an `activeKeyId` that is not one of the keys. The service checks the same rules at startup and refuses to start without a valid keyring, or when a stored secret uses a key id the keyring does not have. There is no generated or fallback key, and the keyring never appears in logs (only key ids do).
+- Each secret is stored as its key id, a random 12-byte nonce and the AES-256-GCM ciphertext with its tag, bound to its endpoint (associated data `endpointId:keyId`). The merchant's signing secret itself never changes: this only protects it at rest.
+- **Losing the keyring makes every stored signing secret unreadable.** There is no way to recover them, and merchants cannot rotate a secret themselves yet: each affected merchant would have to register a new endpoint. Keep `values-secrets.yaml` in a password manager, apart from the database backups.
+
+**Backups and restore.** A webhook database backup is only usable with a keyring that holds every key id used in it: the keyring that was live when the backup was taken, or a later one that still lists those ids. So keep each keyring version for as long as backups made while it was live are kept, and restore the database and the keyring together:
+
+1. Put the matching keyring in `values-secrets.yaml` (and `HELM_SECRETS_VALUES`) and deploy with `none`, if it differs from the live one.
+2. Restore the database (`scripts/db/restore-aks.sh <folder> webhook`).
+3. Check the pod starts. If it refuses with "Stored webhook signing secrets use key id(s) [...] that are not in WEBHOOK_SECRET_KEYRING", the keyring lacks a key the backup needs: add that key back; never "fix" it by editing the database.
+
+Backups taken **before** the release that ships encryption contain plaintext signing secrets: protect them like the keyring, or delete them when they are no longer needed. Restoring one is safe: the service encrypts its plaintext secrets again on start.
+
+**The release that ships encryption.** Add the keyring first (below). On its first start the service encrypts every existing plaintext secret with the active key and clears the plaintext, before it serves requests or sends webhooks; the log says `Webhook signing secrets at startup: N plaintext encrypted, ...`.
 
 **First setup on an existing cluster.** `scripts/generate-helm-secrets.sh` adds a keyring to new files only (it never overwrites). For the existing file, add one by hand:
 
@@ -159,16 +170,32 @@ webhook-resiliency-service encrypts each merchant's webhook signing secret with 
 bash scripts/generate-webhook-keyring.sh     # prints {"activeKeyId":"v1","keys":{"v1":"..."}}
 ```
 
-Put it under `secrets:` in `values-secrets.yaml` as `webhook: { secretKeyring: '<output>' }` (single quotes), then `gh secret set HELM_SECRETS_VALUES --env production < infra/helm/swiftdrop/values-secrets.yaml` and deploy with `target_service` = `none`. Do this before the release that starts encrypting secrets.
+Put it under `secrets:` in `values-secrets.yaml` as `webhook: { secretKeyring: '<output>' }` (single quotes), then `gh secret set HELM_SECRETS_VALUES --env production < infra/helm/swiftdrop/values-secrets.yaml` and deploy with `target_service` = `none`. The chart now **requires** it while webhook-resiliency-service is enabled (`helm template` fails with "secrets.webhook.secretKeyring is required ...", and the pod's `WEBHOOK_SECRET_KEYRING` is no longer optional), so every deploy, of any component, fails until the live `HELM_SECRETS_VALUES` has a keyring. Always generate a fresh one for AKS; never reuse a keyring from a local `.env`.
 
 **Rotating the key.** Every step is an edit to `values-secrets.yaml`, then `gh secret set HELM_SECRETS_VALUES ...` and a deploy with `none`. A change to any secret restarts the pods.
 
 1. Add the new key without making it active: `bash scripts/generate-webhook-keyring.sh --key` prints one key; add it to `keys` as `v2`. Deploy.
 2. Set `activeKeyId` to `v2`. Deploy. New secrets now use `v2`.
-3. Re-encrypt the existing secrets with `v2` (a service operation) until no secret uses `v1`.
+3. Re-encryption is automatic: at every start, and every 10 minutes (`webhook.secrets.reencrypt-interval`), the service moves each secret still under an older key to the active key. The plaintext secret never changes, and each row is swapped on its own, so a restart half-way is harmless. Check that nothing still uses `v1`: the startup log line ends with `0 still under other keys`, or run `SELECT secret_key_id, count(*) FROM webhook_endpoints GROUP BY 1;` against the webhook database. A row the service cannot decrypt is logged as `Webhook signing secret of endpoint <id> (key v1) cannot be decrypted` and left as it is: investigate it before step 4.
+   Run the SQL check **after step 2's rollout has finished and at least one re-encryption interval later** (or after `kubectl rollout restart deploy/webhook-resiliency-service -n swiftdrop-apps`), not from the first startup log line: during the rollout an old pod, whose active key is still `v1`, can move secrets back to `v1`. The secret stays readable and the next pass moves it again; if one is still on `v1` when you do step 4, the new pods refuse to start and the old ones keep serving, so put `v1` back, wait, and check again.
 4. Remove `v1` from `keys`. Deploy.
 
 Steps 1 and 2 are separate deploys so that during a rolling update an old pod never meets a secret encrypted with a key it does not have. The service refuses to start if a stored secret uses a key id that is not in the keyring, so removing a key too early fails the deploy instead of breaking webhooks.
+
+## Webhook delivery metrics
+
+webhook-resiliency-service exposes `/actuator/metrics` inside the cluster only (the gateway routes `/api/v1/webhooks/**` alone, the ingress has no `/actuator` path, and the NetworkPolicy admits only the gateway). Read it through a port-forward:
+
+```bash
+kubectl port-forward -n swiftdrop-apps deploy/webhook-resiliency-service 18087:8080 &
+curl -s localhost:18087/actuator/metrics/webhook.delivery.dead            # deliveries that failed for good
+curl -s localhost:18087/actuator/metrics/webhook.delivery.due             # eligible now, whole cluster
+curl -s localhost:18087/actuator/metrics/webhook.delivery.due.oldest.age  # seconds the oldest has waited
+curl -s "localhost:18087/actuator/metrics/webhook.delivery.attempts?tag=outcome:retry"
+```
+
+- A port-forward reaches **one** pod. Counters (`webhook.delivery.attempts`, `webhook.delivery.latency`) are in-memory operational metrics of that pod since it started: they reset on restart and can miss an attempt if the pod dies between a database commit and the counter update. They are not an audit record; `webhook_delivery_attempts` is. The gauges (`due`, `due.oldest.age`, `webhook.inbound.awaiting.merchant`, `dead`) come from the database, so every pod reports the same values (refreshed every 15 s). `due` is the whole cluster's backlog of deliveries eligible under the claim rules; it ignores how many worker slots are free, so it can stay above zero while every slot is busy.
+- A `due.oldest.age` that keeps growing means the worker is not keeping up or is stuck (check the pod logs for `Delivery poll failed`); a rising `dead` means merchants' endpoints are failing (they see and replay them under Failed events); a growing `awaiting.merchant` means status events arrive whose `order.created` never came.
 
 ## When something goes wrong
 

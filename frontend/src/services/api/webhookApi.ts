@@ -7,6 +7,21 @@ export type WebhookEndpointResponse = components['schemas']['WebhookEndpointResp
 export type WebhookEndpointCreatedResponse = components['schemas']['WebhookEndpointCreatedResponse'];
 export type WebhookDeliveryAttemptResponse = components['schemas']['WebhookDeliveryAttemptResponse'];
 export type FailedDeliveryResponse = components['schemas']['FailedDeliveryResponse'];
+export type DeliveryHistoryResponse = components['schemas']['DeliveryHistoryResponse'];
+export type DeliveryDetailResponse = components['schemas']['DeliveryDetailResponse'];
+export type DeliveryHistoryPage = NonNullable<
+  components['schemas']['ApiResponsePagedResultDeliveryHistoryResponse']['data']
+>;
+export type DeliveryStatus = NonNullable<DeliveryHistoryResponse['status']>;
+
+/** Optional filters of the delivery history; `page` is zero-based. */
+export interface DeliveryHistoryQuery {
+  status?: DeliveryStatus;
+  endpointId?: string;
+  orderId?: string;
+  page?: number;
+  size?: number;
+}
 
 export const webhookApi = {
   /**
@@ -63,6 +78,23 @@ export const webhookApi = {
   listAttempts: async (endpointId: string) => {
     const { data } = await apiClient.get<{ success: boolean; data: WebhookDeliveryAttemptResponse[] }>(
       `/v1/webhooks/subscriptions/${endpointId}/attempts`
+    );
+    return data.data;
+  },
+
+  /** Every delivery in any state, newest first, one page at a time. Scoped to the caller's merchant. */
+  listDeliveries: async (query: DeliveryHistoryQuery = {}) => {
+    const { data } = await apiClient.get<{ success: boolean; data: DeliveryHistoryPage }>(
+      '/v1/webhooks/deliveries',
+      { params: query }
+    );
+    return data.data;
+  },
+
+  /** One delivery with its attempts, first attempt first. */
+  getDelivery: async (deliveryId: string) => {
+    const { data } = await apiClient.get<{ success: boolean; data: DeliveryDetailResponse }>(
+      `/v1/webhooks/deliveries/${deliveryId}`
     );
     return data.data;
   },
