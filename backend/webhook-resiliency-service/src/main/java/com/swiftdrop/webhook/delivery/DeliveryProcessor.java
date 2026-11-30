@@ -8,6 +8,7 @@ import com.swiftdrop.webhook.domain.repository.OrderMerchantMappingRepository;
 import com.swiftdrop.webhook.domain.repository.WebhookEndpointRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import com.swiftdrop.webhook.service.EndpointSecretService;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -49,6 +50,7 @@ public class DeliveryProcessor {
     private final WebhookPayloadFactory payloadFactory;
     private final WebhookHttpSender sender;
     private final DeliveryAttemptRecorder recorder;
+    private final EndpointSecretService endpointSecrets;
 
     public Result process(ClaimedDelivery job) {
         InboundEvent event = inboundEventRepository.findById(job.inboundEventId())
@@ -67,7 +69,7 @@ public class DeliveryProcessor {
         }
         WebhookEndpoint endpoint = loaded.get();
 
-        WebhookRequest request = new WebhookRequest(endpoint.getTargetUrl(), endpoint.getSecretKey(), event.getEventId(),
+        WebhookRequest request = new WebhookRequest(endpoint.getTargetUrl(), endpointSecrets.signingSecret(endpoint), event.getEventId(),
                 job.deliveryId(), job.eventType(), job.attemptNumber(), body);
         Instant attemptedAt = Instant.now();
         AttemptOutcome outcome = sender.send(request);

@@ -311,6 +311,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/webhooks/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List deliveries, newest first, one page at a time
+         * @description Every delivery in any state, replays included (a replay names the failed delivery it replays). A MERCHANT sees its own; a SYSTEM_ADMIN every merchant's. Other roles receive 403. Filters only narrow the caller's own deliveries: another merchant's endpointId or orderId gives an empty page. No payloads, target URLs or endpoint replies.
+         */
+        get: operations["listDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/deliveries/{deliveryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one delivery with its attempts
+         * @description Attempts are listed first attempt first. Another merchant's delivery returns 404, like an unknown ID.
+         */
+        get: operations["getDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/webhooks/deliveries/failed": {
         parameters: {
             query?: never;
@@ -638,6 +678,82 @@ export interface components {
             /** Format: date-time */
             attemptedAt?: string;
         };
+        /** @description A webhook delivery: one event sent to one endpoint, with the outcome of its latest attempt. Never contains the payload, the target URL, the endpoint's reply or the signing secret. */
+        DeliveryHistoryResponse: {
+            /**
+             * Format: uuid
+             * @description Sent as X-SwiftDrop-Delivery-Id.
+             */
+            deliveryId?: string;
+            /** Format: uuid */
+            endpointId?: string;
+            /**
+             * Format: uuid
+             * @description Sent as X-SwiftDrop-Event-Id; the same in every attempt and replay.
+             */
+            eventId?: string;
+            /** @example parcel.status.changed */
+            eventType?: string;
+            /** Format: uuid */
+            orderId?: string | null;
+            trackingNumber?: string | null;
+            /**
+             * @description PENDING (waiting for its first attempt), IN_FLIGHT (being sent), RETRY (waiting for the next attempt), SUCCEEDED, or DEAD (failed for good; see /api/v1/webhooks/deliveries/failed to replay it).
+             * @enum {string}
+             */
+            status?: "PENDING" | "IN_FLIGHT" | "SUCCEEDED" | "RETRY" | "DEAD";
+            /** @description Attempts started so far. */
+            attempts?: number;
+            /**
+             * Format: date-time
+             * @description When the next attempt is due; only for PENDING and RETRY.
+             */
+            nextAttemptAt?: string | null;
+            /** @description HTTP status of the latest recorded attempt; null when none was recorded or there was no response. */
+            lastHttpStatus?: number | null;
+            /**
+             * @description Why the latest recorded attempt failed; null when it succeeded or none was recorded.
+             * @enum {string|null}
+             */
+            errorClass?: "TIMEOUT" | "CONNECTION_FAILURE" | "HTTP_CLIENT_ERROR" | "HTTP_RATE_LIMITED" | "HTTP_SERVER_ERROR" | "INVALID_RESPONSE" | "BLOCKED_DESTINATION" | "UNKNOWN" | null;
+            /** @description The same reason as a sentence from a fixed set. */
+            errorMessage?: string | null;
+            /**
+             * Format: uuid
+             * @description The failed delivery this one replays; null for an original delivery.
+             */
+            replayOfDeliveryId?: string | null;
+            /** Format: date-time */
+            occurredAt?: string;
+            /** Format: date-time */
+            createdAt?: string;
+            /** Format: date-time */
+            updatedAt?: string;
+        };
+        /** @description A webhook delivery with its attempts, first attempt first. */
+        DeliveryDetailResponse: {
+            delivery?: components["schemas"]["DeliveryHistoryResponse"];
+            /** @description Empty before the first attempt. */
+            attempts?: components["schemas"]["WebhookDeliveryAttemptResponse"][];
+        };
+        ApiResponsePagedResultDeliveryHistoryResponse: {
+            success?: boolean;
+            message?: string;
+            data?: {
+                content?: components["schemas"]["DeliveryHistoryResponse"][];
+                page?: number;
+                size?: number;
+                totalElements?: number;
+                totalPages?: number;
+                hasNext?: boolean;
+                hasPrevious?: boolean;
+            };
+        };
+        ApiResponseDeliveryDetailResponse: {
+            success?: boolean;
+            message?: string;
+            data?: components["schemas"]["DeliveryDetailResponse"];
+        };
         /** @description A webhook delivery that failed for good, with its latest replay if there is one. */
         FailedDeliveryResponse: {
             /** Format: uuid */
@@ -762,7 +878,7 @@ export interface components {
         };
     };
     responses: {
-        /** @description Invalid request, e.g. malformed subscriptions or an administrator omitting merchantId. */
+        /** @description Invalid request, e.g. malformed subscriptions, an administrator omitting merchantId, or a query or path value of the wrong type (an unknown status, a malformed UUID). */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -824,6 +940,63 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listDeliveries: {
+        parameters: {
+            query?: {
+                status?: "PENDING" | "IN_FLIGHT" | "SUCCEEDED" | "RETRY" | "DEAD";
+                endpointId?: string;
+                orderId?: string;
+                /** @description Zero-based page. */
+                page?: number;
+                /** @description Page size, 1 to 100 (other values are clamped). */
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of deliveries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponsePagedResultDeliveryHistoryResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deliveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The delivery and its attempts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseDeliveryDetailResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     listFailedDeliveries: {
         parameters: {
             query?: never;

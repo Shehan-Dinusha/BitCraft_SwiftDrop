@@ -11,6 +11,8 @@ import com.swiftdrop.webhook.domain.repository.IngestionJdbcRepository;
 import com.swiftdrop.webhook.domain.repository.OrderMerchantMappingRepository;
 import com.swiftdrop.webhook.domain.repository.WebhookDeliveryRepository;
 import com.swiftdrop.webhook.domain.repository.WebhookEndpointRepository;
+import com.swiftdrop.webhook.security.TestKeyrings;
+import com.swiftdrop.webhook.service.EndpointSecretService;
 import com.swiftdrop.webhook.dto.DeadLetterWebhookResponse;
 import com.swiftdrop.webhook.dto.WebhookDeliveryAttemptResponse;
 import com.swiftdrop.webhook.service.DlqReplayService;
@@ -86,6 +88,7 @@ class WebhookSchemaMigrationIT {
                 "--spring.datasource.username=" + postgres.getUsername(),
                 "--spring.datasource.password=" + postgres.getPassword(),
                 "--spring.rabbitmq.listener.simple.auto-startup=false",
+                "--webhook.secrets.keyring=" + TestKeyrings.single("v1"),
                 "--spring.main.banner-mode=off",
                 "--logging.level.root=WARN");
         jdbc = context.getBean(JdbcTemplate.class);
@@ -122,6 +125,55 @@ class WebhookSchemaMigrationIT {
         // Legacy attempts are not linked to a delivery job and keep their own payload copy.
         assertThat(jdbc.queryForMap("SELECT delivery_id, payload FROM webhook_delivery_attempts WHERE attempt_id = ?",
                 LEGACY_ATTEMPT)).containsEntry("delivery_id", null).containsEntry("payload", "{\"legacy\":true}");
+    }
+
+    @Test
+    void legacyPlaintextSecretIsEncryptedAtStartupAndStillSigns() {
+        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+                String.class)).contains("5");
+        var row = jdbc.queryForMap("SELECT secret_key, secret_key_id, secret_nonce, secret_ciphertext "
+                + "FROM webhook_endpoints WHERE endpoint_id = ?", LEGACY_ENDPOINT);
+        assertThat(row.get("secret_key")).isNull();
+        assertThat(row.get("secret_key_id")).isEqualTo("v1");
+        assertThat((byte[]) row.get("secret_nonce")).hasSize(12);
+        assertThat(new String((byte[]) row.get("secret_ciphertext"), java.nio.charset.StandardCharsets.ISO_8859_1))
+                .doesNotContain("whsec_legacy").doesNotContain("legacy");
+        // The merchant's existing secret is unchanged: it decrypts to exactly what was stored before.
+        WebhookEndpoint legacy = context.getBean(WebhookEndpointRepository.class).findByEndpointId(LEGACY_ENDPOINT).orElseThrow();
+        assertThat(context.getBean(EndpointSecretService.class).signingSecret(legacy)).isEqualTo("whsec_legacy");
+        assertThat(jdbc.queryForObject("SELECT count(*) FROM webhook_endpoints WHERE secret_key IS NOT NULL", Integer.class))
+                .isZero();
+    }
+
+    @Test
+    void secretColumnsAllowOnlyOneCompleteForm() {
+        UUID merchant = UUID.randomUUID();
+        String columns = "INSERT INTO webhook_endpoints (endpoint_id, merchant_id, target_url, ";
+        // Neither plaintext nor ciphertext.
+        assertThatThrownBy(() -> jdbc.update(columns + "description) VALUES (?, ?, 'https://x.example.com/h', 'x')",
+                UUID.randomUUID(), merchant)).isInstanceOf(DataIntegrityViolationException.class);
+        // Both forms at once.
+        assertThatThrownBy(() -> jdbc.update(columns + "secret_key, secret_key_id, secret_nonce, secret_ciphertext) "
+                + "VALUES (?, ?, 'https://x.example.com/h', 'whsec_x', 'v1', ?, ?)",
+                UUID.randomUUID(), merchant, new byte[12], new byte[32])).isInstanceOf(DataIntegrityViolationException.class);
+        // Ciphertext without its key id; a short nonce; a bad key id; a ciphertext no longer than the tag.
+        assertThatThrownBy(() -> jdbc.update(columns + "secret_nonce, secret_ciphertext) "
+                + "VALUES (?, ?, 'https://x.example.com/h', ?, ?)",
+                UUID.randomUUID(), merchant, new byte[12], new byte[32])).isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> encryptedRow(columns, merchant, "v1", new byte[11], new byte[32]))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> encryptedRow(columns, merchant, "V 1", new byte[12], new byte[32]))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        assertThatThrownBy(() -> encryptedRow(columns, merchant, "v1", new byte[12], new byte[16]))
+                .isInstanceOf(DataIntegrityViolationException.class);
+        // A complete encrypted row is accepted.
+        assertThat(encryptedRow(columns, merchant, "v1", new byte[12], new byte[32])).isEqualTo(1);
+        jdbc.update("DELETE FROM webhook_endpoints WHERE merchant_id = ?", merchant);
+    }
+
+    private int encryptedRow(String columns, UUID merchant, String keyId, byte[] nonce, byte[] ciphertext) {
+        return jdbc.update(columns + "secret_key_id, secret_nonce, secret_ciphertext) "
+                + "VALUES (?, ?, 'https://x.example.com/h', ?, ?, ?)", UUID.randomUUID(), merchant, keyId, nonce, ciphertext);
     }
 
     @Test
@@ -353,11 +405,13 @@ class WebhookSchemaMigrationIT {
     }
 
     private WebhookEndpoint endpoint(UUID merchant) {
-        return context.getBean(WebhookEndpointRepository.class).save(WebhookEndpoint.builder()
+        WebhookEndpoint endpoint = WebhookEndpoint.builder()
+                .endpointId(UUID.randomUUID())
                 .merchantId(merchant)
                 .targetUrl("https://merchant.example.com/hook")
-                .secretKey("whsec_test")
                 .subscribedEvents("parcel.status.changed")
-                .build());
+                .build();
+        context.getBean(EndpointSecretService.class).seal(endpoint, "whsec_test");
+        return context.getBean(WebhookEndpointRepository.class).save(endpoint);
     }
 }

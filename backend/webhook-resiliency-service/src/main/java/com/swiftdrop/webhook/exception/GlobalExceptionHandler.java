@@ -13,6 +13,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.util.stream.Collectors;
 
@@ -43,6 +44,23 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiErrorResponse> handleFailedDeliveryNotFound(FailedDeliveryNotFoundException ex, HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiErrorResponse.of(HttpStatus.NOT_FOUND.value(), "Failed Delivery Not Found", ex.getMessage(), request.getRequestURI()));
+    }
+
+    @ExceptionHandler(DeliveryNotFoundException.class)
+    public ResponseEntity<ApiErrorResponse> handleDeliveryNotFound(DeliveryNotFoundException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiErrorResponse.of(HttpStatus.NOT_FOUND.value(), "Delivery Not Found", ex.getMessage(), request.getRequestURI()));
+    }
+
+    /**
+     * A query or path value of the wrong type (an unknown status, a malformed UUID). Without this the catch-all below
+     * would turn it into a 500. The message names the parameter, never the value sent.
+     */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<ApiErrorResponse> handleTypeMismatch(MethodArgumentTypeMismatchException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                .body(ApiErrorResponse.of(HttpStatus.BAD_REQUEST.value(), "Bad Request",
+                        "Invalid value for parameter '" + ex.getName() + "'", request.getRequestURI()));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)

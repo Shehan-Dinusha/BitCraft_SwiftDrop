@@ -42,6 +42,18 @@ webhook:
     dev-http-allowlist: ${WEBHOOK_SECURITY_DEV_HTTP_ALLOWLIST:}
     # Hostname resolution during URL validation; a slower or failed lookup rejects the URL (fail closed).
     dns-timeout: 3s
+  secrets:
+    # Step 15: AES-256-GCM keyring for merchant signing secrets at rest, one line of JSON:
+    #   {"activeKeyId":"v1","keys":{"v1":"<standard Base64 of 32 random bytes>"}}
+    # Required in every profile: no default, generated or fallback key, so the service refuses to start without it.
+    # Make one with scripts/generate-webhook-keyring.sh; rotation: docs/deployment/OPERATIONS-RUNBOOK.md.
+    keyring: ${WEBHOOK_SECRET_KEYRING:}
+    # Secrets still under an older key are moved to the active key at startup and this often (rolling updates).
+    reencrypt-interval: 10m
+  metrics:
+    # Step 16: the backlog gauges (due, oldest due age, AWAITING_MERCHANT, DEAD) share one database query, run at
+    # most this often however often /actuator/metrics is scraped.
+    backlog-refresh: 15s
   delivery:
     # D1: attempt 1 is immediate; these are the delays before attempts 2, 3 and 4 (4 attempts in total), each with
     # ±jitter-ratio random jitter. After the last failed attempt the delivery is DEAD.
@@ -63,7 +75,10 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        # metrics (Step 16): webhook.delivery.* and webhook.inbound.* meters. Reachable only inside the cluster or
+        # through kubectl port-forward: the gateway routes /api/v1/webhooks/** only, the ingress has no /actuator
+        # path, and the NetworkPolicy admits only the gateway. env, configprops and the like stay unexposed.
+        include: health,info,metrics
 springdoc:
   api-docs:
     version: OPENAPI_3_1

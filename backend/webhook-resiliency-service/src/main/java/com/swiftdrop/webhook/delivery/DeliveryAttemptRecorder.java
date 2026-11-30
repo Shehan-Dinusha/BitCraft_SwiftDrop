@@ -4,6 +4,7 @@ import com.swiftdrop.webhook.domain.entity.AttemptErrorClass;
 import com.swiftdrop.webhook.domain.repository.DeliveryJobRepository;
 import com.swiftdrop.webhook.service.DlqFailureClassifier;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -47,13 +48,22 @@ public class DeliveryAttemptRecorder {
     private final DeliveryRetryPolicy retryPolicy;
     private final DeliveryProperties properties;
     private final Clock clock;
+    private final DeliveryMetrics metrics;
 
+    /** Outside Spring (tools, tests): attempts are counted in memory only. */
     public DeliveryAttemptRecorder(DeliveryJobRepository repository, DeliveryRetryPolicy retryPolicy,
                                    DeliveryProperties properties) {
+        this(repository, retryPolicy, properties, DeliveryMetrics.inMemory());
+    }
+
+    @Autowired
+    public DeliveryAttemptRecorder(DeliveryJobRepository repository, DeliveryRetryPolicy retryPolicy,
+                                   DeliveryProperties properties, DeliveryMetrics metrics) {
         this.repository = repository;
         this.retryPolicy = retryPolicy;
         this.properties = properties;
         this.clock = Clock.systemUTC();
+        this.metrics = metrics;
     }
 
     /** Leases up to {@code limit} due jobs to {@code owner}, with the configured lease duration (D9). */
@@ -81,6 +91,8 @@ public class DeliveryAttemptRecorder {
         repository.insertAttempt(UUID.randomUUID(), job, outcome.httpStatus(), outcome.success(), outcome.errorClass(),
                 outcome.success() ? null : DlqFailureClassifier.describe(outcome.errorClass(), outcome.httpStatus()).summary(),
                 outcome.latencyMs(), attemptedAt);
+        // Only a stored attempt is counted, after commit; a stale result (above) is not.
+        metrics.attemptStored(decision, outcome.errorClass(), outcome.latencyMs());
         log.info("Delivery {} attempt {} recorded: {}{} errorClass={} status={}", job.deliveryId(), job.attemptNumber(),
                 decision.kind(), decision.deadReason() == null ? "" : "/" + decision.deadReason(), outcome.errorClass(),
                 outcome.httpStatus());
@@ -120,6 +132,7 @@ public class DeliveryAttemptRecorder {
             }
             repository.insertAttempt(UUID.randomUUID(), job, null, false, AttemptErrorClass.UNKNOWN,
                     "Outcome unknown: the worker's lease expired before it recorded a result", null, now);
+            metrics.attemptRecovered(decision);
             log.warn("Delivery {} attempt {} recovered after lease expiry: {}", job.deliveryId(), job.attemptNumber(),
                     decision.kind());
             recovered++;
