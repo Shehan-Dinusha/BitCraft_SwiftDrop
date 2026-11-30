@@ -46,6 +46,13 @@ Create a local environment file if one is provided:
 Copy-Item .env.example .env
 ```
 
+webhook-resiliency-service refuses to start without its own encryption keyring. Make one (Git Bash, from the
+repository root) and put the printed line in `.env` as `WEBHOOK_SECRET_KEYRING='<output>'`:
+
+```powershell
+bash scripts/generate-webhook-keyring.sh
+```
+
 Install frontend dependencies:
 
 ```powershell

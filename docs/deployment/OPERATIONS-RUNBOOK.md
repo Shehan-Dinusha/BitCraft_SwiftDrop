@@ -170,7 +170,7 @@ Backups taken **before** the release that ships encryption contain plaintext sig
 bash scripts/generate-webhook-keyring.sh     # prints {"activeKeyId":"v1","keys":{"v1":"..."}}
 ```
 
-Put it under `secrets:` in `values-secrets.yaml` as `webhook: { secretKeyring: '<output>' }` (single quotes), then `gh secret set HELM_SECRETS_VALUES --env production < infra/helm/swiftdrop/values-secrets.yaml` and deploy with `target_service` = `none`. The chart now **requires** it while webhook-resiliency-service is enabled (`helm template` fails with "secrets.webhook.secretKeyring is required ...", and the pod's `WEBHOOK_SECRET_KEYRING` is no longer optional), so every deploy, of any component, fails until the live `HELM_SECRETS_VALUES` has a keyring. Never use the shared development keyring from `.env.example` here.
+Put it under `secrets:` in `values-secrets.yaml` as `webhook: { secretKeyring: '<output>' }` (single quotes), then `gh secret set HELM_SECRETS_VALUES --env production < infra/helm/swiftdrop/values-secrets.yaml` and deploy with `target_service` = `none`. The chart now **requires** it while webhook-resiliency-service is enabled (`helm template` fails with "secrets.webhook.secretKeyring is required ...", and the pod's `WEBHOOK_SECRET_KEYRING` is no longer optional), so every deploy, of any component, fails until the live `HELM_SECRETS_VALUES` has a keyring. Always generate a fresh one for AKS; never reuse a keyring from a local `.env`.
 
 **Rotating the key.** Every step is an edit to `values-secrets.yaml`, then `gh secret set HELM_SECRETS_VALUES ...` and a deploy with `none`. A change to any secret restarts the pods.
 

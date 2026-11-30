@@ -292,6 +292,8 @@ There are two ways to run SwiftDrop on your machine:
 ```bash
 # 1. Configure
 cp .env.example .env
+# webhook-resiliency-service needs a keyring: put this output in .env as WEBHOOK_SECRET_KEYRING='<output>'
+bash scripts/generate-webhook-keyring.sh
 
 # 2. Start infrastructure (RabbitMQ, Redis and the 9 PostgreSQL databases)
 docker compose up -d

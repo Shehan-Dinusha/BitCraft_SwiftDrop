@@ -164,12 +164,9 @@ docker run --rm -v "${PWD}\backend:/workspace" -v "$env:USERPROFILE\.m2:/root/.m
 The service encrypts every merchant signing secret at rest (AES-256-GCM) and **refuses to start** without a valid
 `WEBHOOK_SECRET_KEYRING`. Compose passes it from your local `.env`; the service itself has no default key.
 
-`.env.example` carries a **shared development-only keyring**, so every team member's local setup can read the
-same local data. Copy its `WEBHOOK_SECRET_KEYRING` line into your `.env` (one line, single-quoted), then rebuild.
-That key is public to everyone with the repository: it protects nothing and must never be used for staging,
-production or real merchant data (AKS gets its own keyring, see the runbook).
-
-To use a private key instead (it then has to stay yours, see below):
+`.env.example` leaves it empty on purpose: the repository is public, so no working key is committed. Each
+developer makes their own once and puts it in their local `.env` (one line, single-quoted), then rebuilds. A local
+key is for local data only: never reuse it for staging or production (AKS gets its own keyring, see the runbook).
 
 ```powershell
 # repo root (Git Bash prints it; openssl ships with Git for Windows)
