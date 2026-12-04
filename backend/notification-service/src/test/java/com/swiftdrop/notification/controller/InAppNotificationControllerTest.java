@@ -151,17 +151,18 @@ class InAppNotificationControllerTest {
     }
 
     @Test
-    @DisplayName("Dispatchers also see the operations team inbox; merchants see their company's")
+    @DisplayName("Dispatchers also see their district's team inbox; merchants see their company's")
     void teamAudiencesFromGatewayHeaders() throws Exception {
         UUID dispatcherId = UUID.randomUUID();
-        when(notificationService.listNotifications(dispatcherId, List.of("OPERATIONS"))).thenReturn(List.of());
+        when(notificationService.listNotifications(dispatcherId, List.of("DISTRICT_OPS:KANDY"))).thenReturn(List.of());
         mockMvc.perform(get("/api/v1/notifications/me")
                         .header("X-User-Id", dispatcherId.toString())
                         .header("X-User-Role", "DISPATCHER")
+                        .header("X-District-Id", "KANDY")
                         // The gateway sends an empty merchant header for non-merchants.
                         .header("X-Merchant-Id", ""))
                 .andExpect(status().isOk());
-        verify(notificationService).listNotifications(dispatcherId, List.of("OPERATIONS"));
+        verify(notificationService).listNotifications(dispatcherId, List.of("DISTRICT_OPS:KANDY"));
 
         UUID merchantUser = UUID.randomUUID();
         UUID merchantId = UUID.randomUUID();

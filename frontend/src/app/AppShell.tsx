@@ -153,10 +153,12 @@ export function AppShell() {
   const spec = roleShellSpec[shellRole];
   const hasTabs = shellRole === 'customer' || shellRole === 'courier';
 
-  const unreadCount = useUnreadNotificationCount();
+  // The system admin has no inbox: operations alerts go to the dispatcher of the district concerned.
+  const hasInbox = shellRole !== 'system-admin';
+  const unreadCount = useUnreadNotificationCount(hasInbox);
   useSyncCurrentUser();
   const avatarUrl = useMyAvatarUrl();
-  // Every workspace ends with its Notifications page, with the unread count.
+  // Every workspace but the admin's ends with its Notifications page, with the unread count.
   const notificationsEntry = useMemo<NavEntry>(
     () => ({
       id: 'notifications',
@@ -170,8 +172,8 @@ export function AppShell() {
   );
 
   const tabs = useMemo<NavEntry[]>(
-    () => [...routedNav[shellRole], notificationsEntry],
-    [shellRole, notificationsEntry]
+    () => (hasInbox ? [...routedNav[shellRole], notificationsEntry] : routedNav[shellRole]),
+    [shellRole, hasInbox, notificationsEntry]
   );
   // The design catalog is a developer tool, so real users never see it in their menu.
   const entries = import.meta.env.DEV && isDevSession ? [...tabs, catalogEntry] : tabs;

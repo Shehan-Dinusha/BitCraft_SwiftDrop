@@ -384,7 +384,10 @@ These templates cannot be triggered through `POST /api/v1/notifications/logs/dis
 | `failureReason` | `String` | No | Why no courier could be assigned | Safe |
 | `attemptCount` | `int` | No | Assignment attempts so far | Safe |
 | `retryable` | `boolean` | No | Whether dispatch will try again | Safe |
+| `district` | `SriLankanDistrict` | Yes | District whose dispatcher assigns the order by hand (its pickup district). Without it notification-service alerts nobody | Safe |
 | `timestamp` | `Instant` | No | Event publication timestamp | Safe |
+
+Nothing publishes this event yet (`DispatchEventPublisher.publishDispatchFailed` has no caller).
 
 #### Example JSON Payload
 ```json
@@ -395,6 +398,7 @@ These templates cannot be triggered through `POST /api/v1/notifications/logs/dis
   "failureReason": "No available courier in KANDY",
   "attemptCount": 3,
   "retryable": true,
+  "district": "KANDY",
   "timestamp": "2026-11-16T10:05:00Z"
 }
 ```
@@ -610,18 +614,18 @@ Rule: a notification goes only to the person or team the event is about, and onl
 them something new or asks them to act. Routine steps nobody acts on (in transit, a retry that
 dispatch makes by itself, an order the merchant created themselves) send nothing.
 
-| Event | Customer (own orders) | Courier | Merchant company (team inbox) | Operations team (dispatchers and admins) |
+| Event | Customer (own orders) | Courier | Merchant company (team inbox) | District dispatcher (`DISTRICT_OPS:<district>`) |
 |---|---|---|---|---|
 | `order.created` | Email + in-app "Order confirmed" | | (nothing: they created it) | |
 | `dispatch.courier.assigned` | | Email + in-app + lock screen "New delivery assigned" (the assigned courier only) | In-app "Courier assigned" (have the parcel ready) | |
 | `parcel.status.changed` PICKED_UP | Email + in-app + lock screen "Picked up" | | | |
 | `parcel.status.changed` OUT_FOR_DELIVERY | Email + in-app + lock screen "Out for delivery" | | | |
 | `parcel.status.changed` DELIVERED | Email + in-app + lock screen "Delivered" | | | |
-| `parcel.status.changed` DELIVERY_ATTEMPTED (only when the status changed) | Email + in-app + lock screen "Delivery failed" (it goes back to the hub) | | In-app "Delivery failed" | In-app "Delivery failed" (try again or return it) |
+| `parcel.status.changed` DELIVERY_ATTEMPTED (only when the status changed) | Email + in-app + lock screen "Delivery failed" (it goes back to the hub) | | In-app "Delivery failed" | In-app "Delivery failed" (try again or return it; the delivery district's dispatcher) |
 | `parcel.status.changed` FAILED (lost, damaged or never collected) | Email + in-app + lock screen "Delivery failed" | | In-app "Delivery failed" | In-app "Delivery failed" |
 | `parcel.status.changed` RETURNING (only when the status changed) | Email + in-app + lock screen "Coming back" | | In-app "Parcel coming back" | |
 | `parcel.status.changed` RETURNED_TO_SENDER | Email + in-app + lock screen "Returned" | | In-app "Parcel returned" | |
-| `dispatch.failed` (retryable = false only) | | | | In-app "Dispatch needs attention" |
+| `dispatch.failed` (retryable = false only) | | | | In-app "Dispatch needs attention" (the event's `district`) |
 | `notification.auth.otp` | Email only | Email only | Email only (to the signing-in user) | Email only |
 | `notification.auth.login` SUCCESS (new device or network only) | Email only | Email only | Email only (to the signing-in user) | Email only |
 | `notification.auth.login` FAILED (max 1 per 15 min) | Email only | Email only | Email only (to the account owner) | Email only |
@@ -649,6 +653,10 @@ amounts. Order created, team alerts and every security message are never pushed.
 always written, whatever the push preference. Without `WEB_PUSH_*` keys device push is off and
 everything else works.
 
-Team inboxes (`in_app_notifications.audience`): `OPERATIONS` is shown to every DISPATCHER and
-SYSTEM_ADMIN; `MERCHANT:<merchantId>` to every user of that merchant company. A team
-notification's read state is shared by the team.
+Team inboxes (`in_app_notifications.audience`): `DISTRICT_OPS:<district>` is shown to the
+dispatcher of that district only; `MERCHANT:<merchantId>` to every user of that merchant company. A
+team notification's read state is shared by the team. A failed delivery goes to the dispatcher of
+`destinationDistrict` (falling back to `district`), whose hub gets the parcel back. The SYSTEM_ADMIN
+has no inbox: they get only their own account's security emails (sign-in code, password reset,
+sign-in alerts). Rows written to the retired `OPERATIONS` audience (every dispatcher and admin) are
+no longer shown.

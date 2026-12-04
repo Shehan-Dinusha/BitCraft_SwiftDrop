@@ -243,19 +243,19 @@ class NotificationEventConsumerTest {
     }
 
     @Test
-    @DisplayName("Team notifications are written once per audience; a failed dispatch reaches the operations team")
+    @DisplayName("Team notifications are written once per audience; a failed dispatch reaches that district's dispatcher")
     void writesTeamNotifications() {
         NotificationEventConsumer teamConsumer = new NotificationEventConsumer(objectMapper, dispatcher,
                 List.of(new com.swiftdrop.notification.messaging.trigger.DispatchFailedTrigger()),
                 processedEventRepository, inAppNotificationService);
         MessageProperties props = new MessageProperties();
         props.setReceivedRoutingKey("dispatch.failed");
-        String json = "{\"eventId\":\"%s\",\"orderId\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\"failureReason\":\"No courier\"}"
-                .formatted(UUID.randomUUID());
+        String json = ("{\"eventId\":\"%s\",\"orderId\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\","
+                + "\"failureReason\":\"No courier\",\"district\":\"KANDY\"}").formatted(UUID.randomUUID());
 
         teamConsumer.onNotificationEvent(new Message(json.getBytes(StandardCharsets.UTF_8), props));
 
-        verify(inAppNotificationService).saveTeamNotification(eq("OPERATIONS"), eq("DISPATCH_FAILED"),
+        verify(inAppNotificationService).saveTeamNotification(eq("DISTRICT_OPS:KANDY"), eq("DISPATCH_FAILED"),
                 eq("Dispatch needs attention"), any(), any());
         verify(dispatcher, never()).dispatch(any());
     }
@@ -279,7 +279,7 @@ class NotificationEventConsumerTest {
     }
 
     @Test
-    @DisplayName("A merchant parcel is never emailed to the company id; the merchant and operations teams are told")
+    @DisplayName("A merchant parcel is never emailed to the company id; the merchant and the district dispatcher are told")
     void merchantParcelGoesToTeamInboxes() {
         UUID merchantId = UUID.randomUUID();
         MerchantDirectory merchants = mock(MerchantDirectory.class);
@@ -289,14 +289,15 @@ class NotificationEventConsumerTest {
         MessageProperties props = new MessageProperties();
         props.setReceivedRoutingKey("parcel.status.changed");
         String json = """
-                {"customerId":"%s","trackingNumber":"SD-4444-5555","newPublicStatus":"FAILED","failureReason":"WRONG_ADDRESS"}
+                {"customerId":"%s","trackingNumber":"SD-4444-5555","newPublicStatus":"FAILED","failureReason":"WRONG_ADDRESS",
+                 "district":"COLOMBO","destinationDistrict":"GALLE"}
                 """.formatted(merchantId);
 
         merchantConsumer.onNotificationEvent(new Message(json.getBytes(StandardCharsets.UTF_8), props));
 
         verify(dispatcher, never()).dispatch(any());
         verify(inAppNotificationService, never()).saveNotification(any(), any(), any(), any(), any());
-        verify(inAppNotificationService).saveTeamNotification(eq("OPERATIONS"), eq("OPS_DELIVERY_FAILED"),
+        verify(inAppNotificationService).saveTeamNotification(eq("DISTRICT_OPS:GALLE"), eq("OPS_DELIVERY_FAILED"),
                 eq("Delivery failed"), contains("the delivery address could not be found"), eq("SD-4444-5555"));
         verify(inAppNotificationService).saveTeamNotification(eq("MERCHANT:" + merchantId), eq("MERCHANT_DELIVERY_FAILED"),
                 eq("Delivery failed"), any(), eq("SD-4444-5555"));
@@ -311,12 +312,13 @@ class NotificationEventConsumerTest {
                 List.of(new FailedTrigger()), processedEventRepository, inAppNotificationService, merchants);
         MessageProperties props = new MessageProperties();
         props.setReceivedRoutingKey("parcel.status.changed");
-        String json = "{\"customerId\":\"%s\",\"trackingNumber\":\"SD-1\",\"newPublicStatus\":\"FAILED\"}".formatted(customerId);
+        String json = "{\"customerId\":\"%s\",\"trackingNumber\":\"SD-1\",\"newPublicStatus\":\"FAILED\",\"district\":\"KANDY\"}"
+                .formatted(customerId);
 
         c.onNotificationEvent(new Message(json.getBytes(StandardCharsets.UTF_8), props));
 
         verify(dispatcher).dispatch(any());
-        verify(inAppNotificationService).saveTeamNotification(eq("OPERATIONS"), any(), any(), any(), any());
+        verify(inAppNotificationService).saveTeamNotification(eq("DISTRICT_OPS:KANDY"), any(), any(), any(), any());
         verify(inAppNotificationService, never()).saveTeamNotification(startsWith("MERCHANT:"), any(), any(), any(), any());
     }
 

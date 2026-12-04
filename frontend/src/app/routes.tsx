@@ -115,7 +115,7 @@ export const routes: RouteObject[] = [
       {
         path: '/ops/inbox',
         element: (
-          <RoleGuard roles={['ADMIN_OPS']}>
+          <RoleGuard roles={['ADMIN_OPS']} dispatcherOnly>
             <NotificationsPage />
           </RoleGuard>
         )
