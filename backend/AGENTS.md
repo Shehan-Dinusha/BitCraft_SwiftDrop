@@ -45,6 +45,7 @@ exception/
 
 - Each service's `exception/GlobalExceptionHandler` may keep a catch-all `@ExceptionHandler(Exception.class)`, but it must first return Spring MVC's own client errors with their real status: `if (ex instanceof ErrorResponse e && e.getStatusCode().is4xxClientError())`. Otherwise unknown paths, wrong methods and missing parameters become 500s.
 - A 500 response never contains `ex.getMessage()`, because database and library messages can carry personal data. Log the details and return a generic message.
+- Never set `org.springframework.cloud.gateway` (or any HTTP client/server logger) to DEBUG in a shared environment: it logs every request's headers, including the `Authorization` bearer token. The gateway logs at INFO, pinned in its `application-aks.yml`; for local routing debugging use `LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CLOUD_GATEWAY=DEBUG` for that run only.
 
 ## RabbitMQ conventions
 

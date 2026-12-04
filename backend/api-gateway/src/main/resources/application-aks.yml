@@ -55,3 +55,9 @@ management:
     health:
       probes:
         enabled: true
+
+# Pinned for the cluster: DEBUG would log request headers, including bearer tokens.
+logging:
+  level:
+    com.swiftdrop.gateway: INFO
+    org.springframework.cloud.gateway: INFO
