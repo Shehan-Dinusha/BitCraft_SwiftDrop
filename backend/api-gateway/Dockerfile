@@ -14,6 +14,9 @@ RUN mvn -B --non-recursive install:install --no-transfer-progress && \
 
 # Stage 2: Runtime image
 FROM eclipse-temurin:25-jre-alpine
+# Alpine publishes security fixes before the base image is rebuilt: install them, so the
+# image scan (Trivy, fixed HIGH/CRITICAL only) does not block a release on a stale base.
+RUN apk upgrade --no-cache
 RUN addgroup -g 1001 -S swiftdrop && \
     adduser -u 1001 -S swiftdrop -G swiftdrop
 
