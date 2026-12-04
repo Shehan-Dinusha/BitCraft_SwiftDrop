@@ -56,6 +56,8 @@ class WebhookSchemaMigrationIT {
     private static final UUID LEGACY_ENDPOINT = UUID.fromString("22222222-2222-2222-2222-222222222222");
     private static final UUID LEGACY_ATTEMPT = UUID.fromString("33333333-3333-3333-3333-333333333333");
     private static final UUID LEGACY_DLQ = UUID.fromString("44444444-4444-4444-4444-444444444444");
+    private static final UUID PRE_V6_ORDER = UUID.fromString("55555555-5555-5555-5555-555555555555");
+    private static final UUID PRE_V6_ORDER_EVENT = UUID.fromString("66666666-6666-6666-6666-666666666666");
 
     private ConfigurableApplicationContext context;
     private JdbcTemplate jdbc;
@@ -81,6 +83,19 @@ class WebhookSchemaMigrationIT {
                 INSERT INTO dead_letter_webhook_records (dlq_id, endpoint_id, merchant_id, event_type, payload, failure_reason)
                 VALUES (?, ?, ?, 'parcel.status.changed', '{"legacy":true}', 'Connection refused')
                 """, LEGACY_DLQ, LEGACY_ENDPOINT, LEGACY_MERCHANT);
+
+        // An order ownership row written before V6 added the merchant reference.
+        Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
+                .target("5").load().migrate();
+        legacy.update("""
+                INSERT INTO inbound_events (event_id, event_type, schema_version, correlation_id, order_id, payload,
+                                            occurred_at, processing_status, merchant_id, resolved_at)
+                VALUES (?, 'order.created', '1', ?, ?, '{}'::jsonb, now(), 'RESOLVED', ?, now())
+                """, PRE_V6_ORDER_EVENT, UUID.randomUUID(), PRE_V6_ORDER, LEGACY_MERCHANT);
+        legacy.update("""
+                INSERT INTO order_merchant_map (order_id, merchant_id, tracking_number, source_event_id)
+                VALUES (?, ?, 'SD-PRE-V6', ?)
+                """, PRE_V6_ORDER, LEGACY_MERCHANT, PRE_V6_ORDER_EVENT);
 
         // Starting the real application applies V3 through Flyway and then validates every entity mapping.
         context = new SpringApplicationBuilder(WebhookResiliencyApplication.class).web(WebApplicationType.NONE).run(
@@ -254,6 +269,64 @@ class WebhookSchemaMigrationIT {
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO order_merchant_map (order_id, merchant_id, source_event_id) SELECT ?, ?, event_id FROM inbound_events LIMIT 1",
                 first, UUID.randomUUID())).isInstanceOf(DuplicateKeyException.class);
+    }
+
+    @Test
+    void v6AddsANullableMerchantReferenceAndLeavesExistingOwnershipRowsWithout() {
+        assertThat(jdbc.queryForList("SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank",
+                String.class)).contains("6");
+        var column = jdbc.queryForMap("""
+                SELECT data_type, character_maximum_length, is_nullable, column_default
+                FROM information_schema.columns
+                WHERE table_schema = current_schema() AND table_name = 'order_merchant_map'
+                  AND column_name = 'merchant_order_ref'
+                """);
+        assertThat(column).containsEntry("data_type", "character varying")
+                .containsEntry("character_maximum_length", 128)
+                .containsEntry("is_nullable", "YES")
+                .containsEntry("column_default", null);
+        // No index covers it, so no unique constraint either (PostgreSQL backs every unique constraint by an index).
+        assertThat(jdbc.queryForObject("""
+                SELECT count(*) FROM pg_index i
+                JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = ANY (i.indkey)
+                WHERE i.indrelid = 'order_merchant_map'::regclass AND a.attname = 'merchant_order_ref'
+                """, Integer.class)).isZero();
+
+        // The row written before V6 is intact and has no reference.
+        var preV6 = context.getBean(OrderMerchantMappingRepository.class).findById(PRE_V6_ORDER).orElseThrow();
+        assertThat(preV6.getMerchantId()).isEqualTo(LEGACY_MERCHANT);
+        assertThat(preV6.getTrackingNumber()).isEqualTo("SD-PRE-V6");
+        assertThat(preV6.getSourceEventId()).isEqualTo(PRE_V6_ORDER_EVENT);
+        assertThat(preV6.getMerchantOrderRef()).isNull();
+    }
+
+    @Test
+    void merchantReferenceHoldsUpTo128CharactersAndMayRepeat() {
+        UUID merchant = UUID.randomUUID();
+        String longest = "A-1._:/#z".repeat(14) + "x".repeat(2);
+        assertThat(longest).hasSize(128);
+        UUID first = UUID.randomUUID();
+        UUID second = UUID.randomUUID();
+        String insert = """
+                INSERT INTO order_merchant_map (order_id, merchant_id, merchant_order_ref, source_event_id)
+                VALUES (?, ?, ?, ?)
+                """;
+        UUID e1 = UUID.randomUUID();
+        UUID e2 = UUID.randomUUID();
+        insertEvent(e1, first, "{}");
+        insertEvent(e2, second, "{}");
+        jdbc.update(insert, first, merchant, longest, e1);
+        // Not unique here: two orders of one merchant may carry the same reference (see V6).
+        jdbc.update(insert, second, merchant, longest, e2);
+
+        var mappings = context.getBean(OrderMerchantMappingRepository.class);
+        assertThat(mappings.findById(first).orElseThrow().getMerchantOrderRef()).isEqualTo(longest);
+        assertThat(mappings.findById(second).orElseThrow().getMerchantOrderRef()).isEqualTo(longest);
+
+        UUID e3 = UUID.randomUUID();
+        insertEvent(e3, UUID.randomUUID(), "{}");
+        assertThatThrownBy(() -> jdbc.update(insert, UUID.randomUUID(), merchant, longest + "x", e3))
+                .isInstanceOf(DataIntegrityViolationException.class);
     }
 
     // --- Deliveries ------------------------------------------------------------------------------------------------
