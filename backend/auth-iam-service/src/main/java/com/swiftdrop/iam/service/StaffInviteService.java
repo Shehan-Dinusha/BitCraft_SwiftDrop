@@ -90,13 +90,16 @@ public class StaffInviteService {
         RANDOM.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
 
+        String inviteUrl = linkBaseUrl + "/invite#token=" + token;
+        AuthStaffInviteEvent event = new AuthStaffInviteEvent(null, null, user.getPublicId(), user.getRole(),
+                inviteUrl, ttlHours, null);
+
         user.setInviteTokenHash(sha256(token));
         user.setInviteExpiresAt(Instant.now().plus(Duration.ofHours(ttlHours)));
+        user.startInviteEmail(event.eventId());
         userAccountRepository.save(user);
 
-        String inviteUrl = linkBaseUrl + "/invite#token=" + token;
-        publisher.publish(new AuthStaffInviteEvent(null, null, user.getPublicId(), user.getRole(),
-                inviteUrl, ttlHours, null));
+        publisher.publish(event);
         if (otpProperties.isLogCode()) {
             log.warn("[DEV ONLY] Invite generated for user {} (ttlHours={})", user.getPublicId(), ttlHours);
         }

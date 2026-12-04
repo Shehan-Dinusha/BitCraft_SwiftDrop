@@ -79,6 +79,8 @@ class MerchantApplicationTriggerTest {
         assertThat(InboxAudience.forCaller(new CallerContext(UUID.randomUUID(), UserRole.DISPATCHER, null,
                 SriLankanDistrict.GALLE))).doesNotContain("DISTRICT_OPS:NUWARA_ELIYA");
         assertThat(InboxAudience.forCaller(new CallerContext(UUID.randomUUID(), UserRole.SYSTEM_ADMIN, null, null)))
-                .containsExactly(InboxAudience.OPERATIONS);
+                .as("the admin does not do the dispatcher's daily work").isEmpty();
+        assertThat(InboxAudience.forCaller(new CallerContext(UUID.randomUUID(), UserRole.DISPATCHER, null,
+                SriLankanDistrict.GALLE))).containsExactly("DISTRICT_OPS:GALLE");
     }
 }

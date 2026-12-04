@@ -57,7 +57,8 @@ public class FailedTrigger implements NotificationTrigger {
     }
 
     /**
-     * Someone has to decide what happens next: the operations team always hears about it, and for a merchant order so does the merchant (the order's customerId is
+     * Someone has to decide what happens next: the dispatcher of the delivery district (whose hub gets the
+     * parcel back) hears about it, and for a merchant order so does the merchant (the order's customerId is
      * the merchant id; the consumer writes a merchant row only for a known merchant company).
      */
     @Override
@@ -66,16 +67,30 @@ public class FailedTrigger implements NotificationTrigger {
         String parcel = trackingNumber == null ? "A parcel" : "Parcel " + trackingNumber;
         String reason = reason(envelope);
         List<TeamNotification> rows = new ArrayList<>();
-        rows.add(new TeamNotification(InboxAudience.OPERATIONS, OPERATIONS_TYPE, "Delivery failed",
-                parcel + " could not be delivered: " + reason + "."
-                + (isAttempt(envelope) ? " It comes back to the hub: try again or return it to the sender." : ""),
-                trackingNumber));
+        String districtTeam = deliveryDistrictTeam(envelope.payload());
+        if (districtTeam != null) {
+            rows.add(new TeamNotification(districtTeam, OPERATIONS_TYPE, "Delivery failed",
+                    parcel + " could not be delivered: " + reason + "."
+                    + (isAttempt(envelope) ? " It comes back to the hub: try again or return it to the sender." : ""),
+                    trackingNumber));
+        } else {
+            log.warn("Failed delivery {} names no district; no dispatcher alert", trackingNumber);
+        }
         envelope.extractRecipientId().map(InboxAudience::merchant).ifPresent(audience ->
                 rows.add(new TeamNotification(audience, MERCHANT_TYPE, "Delivery failed",
                         parcel + " could not be delivered: " + reason + "."
                         + (isAttempt(envelope) ? " We try again or return it to you." : " SwiftDrop operations have been told."),
                         trackingNumber)));
         return rows;
+    }
+
+    /** The delivery district's dispatcher; the current district when an older event has no destination. */
+    private static String deliveryDistrictTeam(JsonNode payload) {
+        if (payload == null) {
+            return null;
+        }
+        String team = InboxAudience.districtOperations(payload.path("destinationDistrict").asText(null));
+        return team != null ? team : InboxAudience.districtOperations(payload.path("district").asText(null));
     }
 
     private static boolean isAttempt(EventEnvelope envelope) {

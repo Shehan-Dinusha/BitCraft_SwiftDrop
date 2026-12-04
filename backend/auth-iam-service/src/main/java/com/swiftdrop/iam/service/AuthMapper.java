@@ -26,7 +26,8 @@ final class AuthMapper {
                 user.getCreatedAt(),
                 user.getAvatarUpdatedAt(),
                 user.isInvitePending(),
-                user.getInviteExpiresAt()
+                user.getInviteExpiresAt(),
+                user.getInviteEmailStatus()
         );
     }
 

@@ -30,7 +30,7 @@ describe('groupByShop', () => {
       order('5', { shopPickup: false })
     ]);
 
-    expect(shops.map((shop) => [shop.name, shop.ready.length, shop.notReady])).toEqual([
+    expect(shops.map((shop) => [shop.name, shop.ready.length, shop.waiting.length])).toEqual([
       ['Nimal Fashion', 2, 1],
       ['Shop', 0, 1]
     ]);
@@ -41,12 +41,13 @@ describe('groupByShop', () => {
 
 describe('ShopPickups', () => {
   const onAssigned = vi.fn();
-  const show = (orders: DispatchAssignmentResponse[]) =>
+  const show = (orders: DispatchAssignmentResponse[], searching = false) =>
     render(
       <QueryClientProvider client={new QueryClient()}>
         <ShopPickups
           shops={groupByShop(orders)}
           now={Date.parse('2026-11-22T10:30:00Z')}
+          searching={searching}
           onAssigned={onAssigned}
         />
       </QueryClientProvider>
@@ -93,5 +94,35 @@ describe('ShopPickups', () => {
 
     expect(screen.getByRole('button', { name: 'Assign Nimal Fashion' })).toBeDisabled();
     expect(screen.getByText('1 not ready')).toBeInTheDocument();
+  });
+
+  it('opens a shop to list its tracking numbers, ready and still waiting for the shop', () => {
+    show([
+      order('1', { trackingNumber: 'SD-AAAA-1111' }),
+      order('2', { trackingNumber: 'SD-BBBB-2222', readyForPickup: false, readyAt: undefined })
+    ]);
+    expect(screen.queryByText('SD-BBBB-2222')).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: 'Show parcels of Nimal Fashion' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(toggle);
+
+    expect(screen.getByRole('button', { name: 'Hide parcels of Nimal Fashion' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    );
+    expect(screen.getByText('SD-AAAA-1111')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for the shop to press Ready')).toBeInTheDocument();
+    expect(screen.getByText('SD-BBBB-2222')).toBeInTheDocument();
+  });
+
+  it('shows a searched parcel that is waiting for the shop without a click', () => {
+    show(
+      [order('2', { trackingNumber: 'SD-BBBB-2222', readyForPickup: false, readyAt: undefined })],
+      true
+    );
+
+    expect(screen.getByText('SD-BBBB-2222')).toBeInTheDocument();
+    expect(screen.getByText('Waiting for the shop to press Ready')).toBeInTheDocument();
   });
 });

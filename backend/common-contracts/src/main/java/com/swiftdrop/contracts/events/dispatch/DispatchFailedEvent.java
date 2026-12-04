@@ -1,5 +1,6 @@
 package com.swiftdrop.contracts.events.dispatch;
 
+import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.time.Instant;
@@ -28,6 +29,10 @@ public record DispatchFailedEvent(
 
         @JsonProperty("retryable")
         boolean retryable,
+
+        /** District whose dispatcher must assign the order by hand (its pickup district). */
+        @JsonProperty("district")
+        SriLankanDistrict district,
 
         @JsonProperty("timestamp")
         Instant timestamp

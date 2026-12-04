@@ -49,7 +49,7 @@ export function ToAssignTab({
 
   return (
     <>
-      <ShopPickups shops={shops} now={now} onAssigned={onShopAssigned} />
+      <ShopPickups shops={shops} now={now} searching={searching} onAssigned={onShopAssigned} />
       <div className="flex flex-wrap gap-2 px-3 pb-3">
         {chips.map((chip) => (
           <QueueChip

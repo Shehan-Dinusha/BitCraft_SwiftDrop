@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { UserCheck } from 'lucide-react';
+import { ChevronDown, ChevronRight, UserCheck } from 'lucide-react';
 import { Button, StatusBanner } from '@/design-system';
 import { Modal } from '@/design-system/primitives/Modal';
 import { apiErrorMessage } from '@/services/api/apiErrorMessage';
@@ -9,20 +9,34 @@ import { vehicleLabel } from '@/utils/vehicles';
 import { cn } from '@/utils/cn';
 import { amount, onBreakUntil } from './courierFit';
 import { Badge, CELL, DispatchTable, TableSkeleton } from './DispatchTable';
-import { formatAge, type ShopGroup } from './dispatchQueues';
+import { formatAge, orderLabel, type ShopGroup } from './dispatchQueues';
 
-/** One row per shop: its parcels are collected together, once the shop says they are packed. */
+/**
+ * One row per shop: its parcels are collected together, once the shop says they are packed. A row opens
+ * to list the shop's tracking numbers, so a parcel still waiting for the shop's Ready can be found; while
+ * searching, every matching shop is open.
+ */
 export function ShopPickups({
   shops,
   now,
+  searching = false,
   onAssigned
 }: {
   shops: ShopGroup[];
   now: number;
+  searching?: boolean;
   onAssigned: (message: string) => void;
 }) {
   const [assigning, setAssigning] = useState<ShopGroup | null>(null);
+  const [open, setOpen] = useState<ReadonlySet<string>>(new Set());
   if (shops.length === 0) return null;
+  const toggle = (key: string) =>
+    setOpen((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   return (
     <section aria-label="Shop pickups" className="pb-4">
       <h2 className="px-3 pb-2 text-h3 text-primary">Shops</h2>
@@ -30,38 +44,69 @@ export function ShopPickups({
         label="Shop pickups"
         headers={['Shop', 'Ready', 'Weight', 'Waiting', 'Action']}
       >
-        {shops.map((shop) => (
-          <tr key={shop.key} className="hover:bg-canvas">
-            <td className={`${CELL} font-semibold text-primary`}>{shop.name}</td>
-            <td className={CELL}>
-              <span className="flex flex-wrap items-center gap-2">
-                {shop.ready.length > 0 ? (
-                  <Badge tone="success">{parcels(shop.ready.length)}</Badge>
-                ) : null}
-                {shop.notReady > 0 ? (
-                  <Badge tone="neutral">{`${shop.notReady} not ready`}</Badge>
-                ) : null}
-              </span>
-            </td>
-            <td className={`${CELL} whitespace-nowrap tabular-nums text-secondary`}>
-              {shop.ready.length > 0 ? `${amount(shop.weightKg)} kg` : '—'}
-            </td>
-            <td className={`${CELL} whitespace-nowrap text-secondary`}>
-              {formatAge(shop.readySince, now) || '—'}
-            </td>
-            <td className={`${CELL} text-right`}>
-              <Button
-                density="compact"
-                leftIcon={<UserCheck />}
-                aria-label={`Assign ${shop.name}`}
-                disabled={shop.ready.length === 0}
-                onClick={() => setAssigning(shop)}
-              >
-                Assign
-              </Button>
-            </td>
-          </tr>
-        ))}
+        {shops.map((shop) => {
+          const expanded = searching || open.has(shop.key);
+          const listId = `shop-parcels-${shop.key}`;
+          return (
+            <Fragment key={shop.key}>
+              <tr className="hover:bg-canvas">
+                <td className={`${CELL} font-semibold text-primary`}>
+                  <button
+                    type="button"
+                    className="inline-flex items-center gap-1.5 rounded text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-border-focus"
+                    aria-expanded={expanded}
+                    aria-controls={listId}
+                    aria-label={`${expanded ? 'Hide' : 'Show'} parcels of ${shop.name}`}
+                    disabled={searching}
+                    onClick={() => toggle(shop.key)}
+                  >
+                    {expanded ? (
+                      <ChevronDown aria-hidden="true" className="size-4 shrink-0" />
+                    ) : (
+                      <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+                    )}
+                    {shop.name}
+                  </button>
+                </td>
+                <td className={CELL}>
+                  <span className="flex flex-wrap items-center gap-2">
+                    {shop.ready.length > 0 ? (
+                      <Badge tone="success">{parcels(shop.ready.length)}</Badge>
+                    ) : null}
+                    {shop.waiting.length > 0 ? (
+                      <Badge tone="neutral">{`${shop.waiting.length} not ready`}</Badge>
+                    ) : null}
+                  </span>
+                </td>
+                <td className={`${CELL} whitespace-nowrap tabular-nums text-secondary`}>
+                  {shop.ready.length > 0 ? `${amount(shop.weightKg)} kg` : '—'}
+                </td>
+                <td className={`${CELL} whitespace-nowrap text-secondary`}>
+                  {formatAge(shop.readySince, now) || '—'}
+                </td>
+                <td className={`${CELL} text-right`}>
+                  <Button
+                    density="compact"
+                    leftIcon={<UserCheck />}
+                    aria-label={`Assign ${shop.name}`}
+                    disabled={shop.ready.length === 0}
+                    onClick={() => setAssigning(shop)}
+                  >
+                    Assign
+                  </Button>
+                </td>
+              </tr>
+              {expanded ? (
+                <tr id={listId} className="bg-canvas">
+                  <td colSpan={5} className={`${CELL} text-caption`}>
+                    <ParcelList title="Ready" orders={shop.ready} />
+                    <ParcelList title="Waiting for the shop to press Ready" orders={shop.waiting} />
+                  </td>
+                </tr>
+              ) : null}
+            </Fragment>
+          );
+        })}
       </DispatchTable>
       {assigning ? (
         <AssignShop
@@ -79,6 +124,23 @@ export function ShopPickups({
 }
 
 const parcels = (count: number) => `${count} ${count === 1 ? 'parcel' : 'parcels'}`;
+
+function ParcelList({ title, orders }: { title: string; orders: DispatchAssignmentResponse[] }) {
+  if (orders.length === 0) return null;
+  return (
+    <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-0.5">
+      <span className="font-medium text-secondary">{title}</span>
+      {orders.map((order) => (
+        <span
+          key={order.orderId ?? orderLabel(order)}
+          className="font-mono tabular-nums text-primary"
+        >
+          {orderLabel(order)}
+        </span>
+      ))}
+    </p>
+  );
+}
 
 function AssignShop({
   shop,

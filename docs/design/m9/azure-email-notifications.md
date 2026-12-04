@@ -180,7 +180,8 @@ az communication regenerate-key -n swiftdrop-notify-acs -g rg-swiftdrop-ai-dev -
 | Symptom | Fix |
 |---|---|
 | Startup fails with `ACS_EMAIL_...` message | Set the named variable; endpoint must start with `https://` |
-| `failure_reason` = `Azure email rejected the message (HTTP 401)` | Key does not belong to `swiftdrop-notify-acs`, or was rotated. Re-read it |
+| `failure_reason` = `Azure email rejected the message (HTTP 401)` | Key does not belong to `swiftdrop-notify-acs`, or was rotated. Re-read it. (Before the fix in `AzureCommunicationEmailSender.HTTP_DATE`, days 1-9 of every month also gave 401: the `x-ms-date` header lacked the leading zero) |
+| `SUPPRESSED`, `Reserved test address that cannot receive mail` | The address is at a reserved test domain (`example.com/.net/.org`, `.test`, `.example`, `.invalid`, `.localhost`), such as the demo accounts. With the Azure provider these are skipped, so they cannot bounce; the mock provider still records them as sent |
 | `HTTP 400` | Sender address does not match the linked domain |
 | `HTTP 429` | Managed-domain sending limit reached. Wait and retry |
 | `Azure email service unreachable` | Network or endpoint typo |

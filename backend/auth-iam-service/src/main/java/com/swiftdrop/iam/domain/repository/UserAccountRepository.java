@@ -2,6 +2,7 @@ package com.swiftdrop.iam.domain.repository;
 
 import com.swiftdrop.contracts.enums.UserRole;
 import com.swiftdrop.contracts.enums.UserStatus;
+import com.swiftdrop.iam.domain.entity.InviteEmailStatus;
 import com.swiftdrop.iam.domain.entity.UserAccount;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
@@ -26,6 +27,16 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Long>,
 
     /** The account whose pending staff invite token hashes to {@code inviteTokenHash}. */
     Optional<UserAccount> findByInviteTokenHash(String inviteTokenHash);
+
+    /**
+     * Records what became of an invite email. Matches only the account's latest invite, so a late result
+     * for a replaced invite (or one already accepted) changes nothing. Returns the rows updated.
+     */
+    @Modifying
+    @Query("update UserAccount u set u.inviteEmailStatus = :status "
+            + "where u.publicId = :publicId and u.inviteEmailEventId = :inviteEventId")
+    int updateInviteEmailStatus(@Param("publicId") UUID publicId, @Param("inviteEventId") UUID inviteEventId,
+                                @Param("status") InviteEmailStatus status);
 
     boolean existsByUsernameIgnoreCase(String username);
 

@@ -8,8 +8,8 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 
 /**
- * No courier could be assigned to an order ({@code dispatch.failed}). The operations team
- * (every dispatcher and system admin) gets an in-app alert so someone can assign the parcel manually.
+ * No courier could be assigned to an order ({@code dispatch.failed}). The dispatcher of the event's
+ * district gets an in-app alert to assign the parcel manually; an event without a district alerts nobody.
  * No email: this is an operational alert, not a customer message.
  */
 @Component
@@ -50,7 +50,11 @@ public class DispatchFailedTrigger implements NotificationTrigger {
         }
         body.append(" Please assign a courier manually.");
 
-        return List.of(new TeamNotification(InboxAudience.OPERATIONS, TYPE, "Dispatch needs attention",
+        String districtTeam = InboxAudience.districtOperations(CourierAssignedTrigger.text(payload, "district"));
+        if (districtTeam == null) {
+            return List.of();
+        }
+        return List.of(new TeamNotification(districtTeam, TYPE, "Dispatch needs attention",
                 body.toString(), envelope.extractTrackingNumber()));
     }
 

@@ -114,10 +114,13 @@ management:
       enabled: true
 
 # ─── Logging ──────────────────────────────────────────────────────────────────
+# Never DEBUG for org.springframework.cloud.gateway outside a local machine: at DEBUG it logs every
+# request's headers, including the Authorization bearer token (a working session). To debug routing
+# locally, set LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CLOUD_GATEWAY=DEBUG for that run only.
 logging:
   level:
     root: INFO
-    com.swiftdrop.gateway: DEBUG
-    org.springframework.cloud.gateway: DEBUG
+    com.swiftdrop.gateway: INFO
+    org.springframework.cloud.gateway: INFO
   pattern:
     console: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{correlationId:-}] %-5level %logger{36} - %msg%n"

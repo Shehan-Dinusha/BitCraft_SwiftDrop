@@ -44,6 +44,8 @@ class AzureCommunicationEmailSenderTest {
 
     private HttpServer server;
     private int responseStatus = 202;
+    private Clock clock = FIXED_CLOCK;
+    private String expectedDate = "Sat, 14 Nov 2026 10:15:30 GMT";
 
     @BeforeEach
     void startStub() throws IOException {
@@ -74,7 +76,7 @@ class AzureCommunicationEmailSenderTest {
 
     private AzureCommunicationEmailSender sender(String endpoint) {
         return new AzureCommunicationEmailSender(endpoint, accessKey, SENDER, objectMapper,
-                HttpClient.newHttpClient(), FIXED_CLOCK, Duration.ofSeconds(5));
+                HttpClient.newHttpClient(), clock, Duration.ofSeconds(5));
     }
 
     private String stubEndpoint() {
@@ -93,6 +95,17 @@ class AzureCommunicationEmailSenderTest {
         assertThat(body.path("content").path("subject").asText()).isEqualTo("Parcel delivered");
         assertThat(body.path("content").path("plainText").asText()).isEqualTo("Your parcel SD-1 was delivered.");
         assertThat(body.path("content").path("html").asText()).isEqualTo("<p>Your parcel SD-1 was delivered.</p>");
+    }
+
+    @Test
+    @DisplayName("Writes days 1-9 with a leading zero in x-ms-date (ACS answers 401 otherwise)")
+    void padsSingleDigitDay() {
+        clock = Clock.fixed(Instant.parse("2026-12-04T10:20:00Z"), ZoneOffset.UTC);
+        expectedDate = "Fri, 04 Dec 2026 10:20:00 GMT";
+
+        sender(stubEndpoint()).send(RECIPIENT, "Subject", "Body", null);
+
+        assertThat(verificationFailure.get()).isNull();
     }
 
     @Test
@@ -143,7 +156,7 @@ class AzureCommunicationEmailSenderTest {
             if (!AzureCommunicationEmailSender.SEND_PATH.equals(pathAndQuery)) {
                 return "unexpected path " + pathAndQuery;
             }
-            if (!"Sat, 14 Nov 2026 10:15:30 GMT".equals(date)) {
+            if (!expectedDate.equals(date)) {
                 return "unexpected x-ms-date " + date;
             }
             String expectedHash = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(body));
