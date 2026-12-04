@@ -118,6 +118,23 @@ export const CREATED_EVENT = {
   }
 };
 
+/**
+ * A test message as the webhook service's `TestPingService` sends it: the v1 envelope with a message instead of
+ * parcel data.
+ * Placeholders stand for the values generated for each test.
+ */
+export const TEST_PING_REQUEST = `POST <your webhook address>
+Content-Type: application/json
+User-Agent: SwiftDrop-Webhooks/1
+X-SwiftDrop-Event: webhook.test.ping
+X-SwiftDrop-Event-Id: <new for every test>
+X-SwiftDrop-Delivery-Id: <new for every test>
+X-SwiftDrop-Attempt: 1
+X-SwiftDrop-Timestamp: <Unix time in seconds>
+X-SwiftDrop-Signature: sha256=<64 hex characters>
+
+{"id":"<same as X-SwiftDrop-Event-Id>","type":"webhook.test.ping","apiVersion":1,"occurredAt":"<time of the test>","data":{"message":"Test message from SwiftDrop"}}`;
+
 export const pretty = (value: unknown) => JSON.stringify(value, null, 2);
 
 export const orderCurl = (apiKey: string) =>
