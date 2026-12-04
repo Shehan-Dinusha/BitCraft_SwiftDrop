@@ -36,9 +36,15 @@ function attemptOutcomeLabel(attempt: WebhookDeliveryAttemptResponse): string {
 }
 
 /** The events the backend can send. */
-const WEBHOOK_EVENTS = [
+const WEBHOOK_EVENTS: { type: string; label: string; hint?: string }[] = [
   { type: 'parcel.status.changed', label: 'Parcel status changed' },
-  { type: 'order.created', label: 'Order created' }
+  {
+    type: 'order.created',
+    label: 'Order created',
+    hint:
+      'Parcel status changed already includes CREATED and every later status. This is an extra booking ' +
+      'message, so with both you get two messages for each new order.'
+  }
 ];
 
 export function WebhookResiliencyConsolePage() {
@@ -459,19 +465,29 @@ export function WebhookResiliencyConsolePage() {
 
           <fieldset className="space-y-2">
             <legend className="font-medium text-primary">Events</legend>
-            {WEBHOOK_EVENTS.map(({ type, label }) => (
-              <Checkbox
-                key={type}
-                label={label}
-                className="flex"
-                checked={subscribedEvents.includes(type)}
-                onChange={(event) =>
-                  setSubscribedEvents((current) =>
-                    event.target.checked ? [...current, type] : current.filter((item) => item !== type)
-                  )
-                }
-              />
-            ))}
+            {WEBHOOK_EVENTS.map(({ type, label, hint }) => {
+              const hintId = hint ? `webhook-event-hint-${type.replace(/\./g, '-')}` : undefined;
+              return (
+                <div key={type}>
+                  <Checkbox
+                    label={label}
+                    className="flex"
+                    aria-describedby={hintId}
+                    checked={subscribedEvents.includes(type)}
+                    onChange={(event) =>
+                      setSubscribedEvents((current) =>
+                        event.target.checked ? [...current, type] : current.filter((item) => item !== type)
+                      )
+                    }
+                  />
+                  {hint ? (
+                    <p id={hintId} className="mt-0.5 pl-6 text-[11px] text-secondary">
+                      {hint}
+                    </p>
+                  ) : null}
+                </div>
+              );
+            })}
           </fieldset>
 
           <div>

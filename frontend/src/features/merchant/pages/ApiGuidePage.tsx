@@ -9,6 +9,7 @@ import {
   ORDER_REQUEST,
   ORDER_RESPONSE,
   STATUS_EVENT,
+  TEST_PING_REQUEST,
   VERIFY_CODE,
   orderCurl,
   ordersUrl,
@@ -241,7 +242,7 @@ function Webhooks() {
         <p>
           A <Mono>POST</Mono> with JSON when an order is booked (<Mono>order.created</Mono>) or its
           status changes (<Mono>parcel.status.changed</Mono>). A test is{' '}
-          <Mono>webhook.test.ping</Mono>, sent once and never retried.
+          <Mono>webhook.test.ping</Mono>: see <strong>Send a test</strong> below.
         </p>
         <Code label="parcel.status.changed">{pretty(STATUS_EVENT)}</Code>
         <p className="flex flex-wrap items-center gap-1.5">
@@ -261,6 +262,22 @@ function Webhooks() {
           <Mono>merchantOrderReference</Mono> is empty for now. Match events to your orders by{' '}
           <Mono>orderId</Mono> or <Mono>trackingNumber</Mono>.
         </p>
+        <p>
+          <strong>Which events to choose.</strong> <Mono>parcel.status.changed</Mono> covers the whole
+          life of a parcel. Its first event is <Mono>status</Mono> <Mono>CREATED</Mono> with{' '}
+          <Mono>previousStatus</Mono> <Mono>null</Mono>, so with it alone you hear about every new
+          order and every change after that. <Mono>order.created</Mono> is a separate booking
+          message with the order&apos;s details, such as <Mono>speed</Mono>. Choose it only if you
+          also want that.
+        </p>
+        <p>
+          With both, or with <Mono>*</Mono>, every new order sends you two messages: one{' '}
+          <Mono>order.created</Mono> and one <Mono>parcel.status.changed</Mono> with{' '}
+          <Mono>CREATED</Mono>. They are different events with different{' '}
+          <Mono>X-SwiftDrop-Event-Id</Mono> values, so de-duplicating by Event-Id keeps both. We
+          use <Mono>order.created</Mono> ourselves to know which orders are yours; you do not need to
+          choose it to get your status events.
+        </p>
         <Table
           headers={['Header', 'Meaning']}
           rows={HEADERS.map(([name, meaning]) => [<Mono key={name}>{name}</Mono>, meaning])}
@@ -273,6 +290,59 @@ function Webhooks() {
           your signing secret, and compare with <Mono>X-SwiftDrop-Signature</Mono>.
         </p>
         <Code label="Node.js">{VERIFY_CODE}</Code>
+      </Section>
+
+      <Section title="Send a test">
+        <p>
+          Press <strong>Test</strong> next to an active address on the{' '}
+          <Link to="/merchant/webhooks" className="text-brand-primary underline">
+            Webhooks
+          </Link>{' '}
+          page. We send it one <Mono>webhook.test.ping</Mono> straight away, with the same headers
+          and the same signature as a real event. Use it to check that your address can be reached
+          and that your signature check works.
+        </p>
+        <Code label="webhook.test.ping">{TEST_PING_REQUEST}</Code>
+        <p>
+          The signature is made the same way as for every event: HMAC-SHA256 with your signing
+          secret over the timestamp, a dot and the body, so{' '}
+          <Mono>HMAC-SHA256(secret, timestamp + &quot;.&quot; + body)</Mono>. Check it against the
+          body exactly as it arrived, before any JSON parsing. A re-formatted copy of the JSON will
+          not match. Then answer with any <strong>2xx</strong>. <Mono>data</Mono> holds only a
+          message, so treat an event type you do not know as received rather than as an error.
+        </p>
+        <Table
+          headers={['What you see', 'Details']}
+          rows={[
+            [
+              'The result',
+              'The Webhooks page shows it straight away: the HTTP status you answered, how long it took and, if it failed, why. It is also in the Attempts list of that address.'
+            ],
+            [
+              'No retries',
+              'A test is sent once. It is not retried, is not in Delivery history or Failed events, and cannot be replayed.'
+            ],
+            [
+              'Its own ids',
+              'Every test has a new X-SwiftDrop-Event-Id and X-SwiftDrop-Delivery-Id. That Delivery-Id belongs to no delivery in your history. X-SwiftDrop-Attempt is always 1.'
+            ],
+            [
+              'Paused addresses',
+              'Test is off while an address is paused. Activate it first.'
+            ],
+            [
+              'Where to press it',
+              'Only on the Webhooks page, signed in to SwiftDrop. Your API key cannot send a test.'
+            ]
+          ]}
+        />
+        <p>
+          The page asks for the test with{' '}
+          <Mono>POST /api/v1/webhooks/subscriptions/&#123;endpointId&#125;/test</Mono>. That request
+          answers <strong>200</strong> even when your address answered with an error: look at{' '}
+          <Mono>data.success</Mono>, <Mono>data.httpStatusCode</Mono> and{' '}
+          <Mono>data.errorMessage</Mono> to see how the test went.
+        </p>
       </Section>
 
       <Section title="Answer and retries">
