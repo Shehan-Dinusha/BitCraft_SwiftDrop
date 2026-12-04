@@ -102,7 +102,8 @@ export interface ShopGroup {
   district: string;
   /** Packed, longest waiting first. */
   ready: DispatchAssignmentResponse[];
-  notReady: number;
+  /** Booked but the shop has not pressed Ready yet, oldest first. */
+  waiting: DispatchAssignmentResponse[];
   weightKg: number;
   readySince?: string;
 }
@@ -120,7 +121,7 @@ export function groupByShop(orders: DispatchAssignmentResponse[]): ShopGroup[] {
       name: 'Shop',
       district,
       ready: [],
-      notReady: 0,
+      waiting: [],
       weightKg: 0
     };
     if (order.merchantName) group.name = order.merchantName;
@@ -132,7 +133,7 @@ export function groupByShop(orders: DispatchAssignmentResponse[]): ShopGroup[] {
         group.readySince = since;
       }
     } else {
-      group.notReady += 1;
+      group.waiting.push(order);
     }
     groups.set(key, group);
   }
