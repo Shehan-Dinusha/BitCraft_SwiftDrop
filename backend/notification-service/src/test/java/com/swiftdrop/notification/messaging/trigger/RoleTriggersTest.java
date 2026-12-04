@@ -62,18 +62,18 @@ class RoleTriggersTest {
     }
 
     @Test
-    @DisplayName("A failed dispatch alerts the operations team in-app only")
+    @DisplayName("A failed dispatch alerts that district's dispatcher in-app only")
     void dispatchFailed() {
         EventEnvelope env = envelope("dispatch.failed", """
                 {"orderId":"3fa85f64-5717-4562-b3fc-2c963f66afa6","failureReason":"No available courier in KANDY",
-                 "attemptCount":3,"retryable":false}
+                 "attemptCount":3,"retryable":false,"district":"KANDY"}
                 """);
         DispatchFailedTrigger trigger = new DispatchFailedTrigger();
 
         assertThat(trigger.matches(env)).isTrue();
         assertThat(trigger.build(env)).isEmpty();
         assertThat(trigger.teamNotifications(env)).singleElement().satisfies(team -> {
-            assertThat(team.audience()).isEqualTo("OPERATIONS");
+            assertThat(team.audience()).isEqualTo("DISTRICT_OPS:KANDY");
             assertThat(team.notificationType()).isEqualTo("DISPATCH_FAILED");
             assertThat(team.body()).contains("3FA85F64").contains("No available courier in KANDY")
                     .contains("Attempt 3").contains("assign a courier manually");
@@ -88,6 +88,15 @@ class RoleTriggersTest {
                 """.formatted(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID()));
 
         assertThat(new CourierAssignedTrigger().teamNotifications(env)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("A dispatch failure without a district alerts nobody (never every dispatcher or the admin)")
+    void dispatchFailureWithoutDistrictIsSilent() {
+        EventEnvelope env = envelope("dispatch.failed",
+                "{\"orderId\":\"3fa85f64-5717-4562-b3fc-2c963f66afa6\",\"attemptCount\":3,\"retryable\":false}");
+
+        assertThat(new DispatchFailedTrigger().teamNotifications(env)).isEmpty();
     }
 
     @Test
@@ -112,12 +121,12 @@ class RoleTriggersTest {
     }
 
     @Test
-    @DisplayName("A failed delivery tells the customer, the operations team and the merchant, in plain words")
+    @DisplayName("A failed delivery tells the customer, the delivery district's dispatcher and the merchant, in plain words")
     void deliveryFailed() {
         UUID customerId = UUID.randomUUID();
         EventEnvelope env = envelope("parcel.status.changed", """
                 {"customerId":"%s","trackingNumber":"SD-EEEE-FFFF","newPublicStatus":"FAILED",
-                 "failureReason":"RECIPIENT_UNAVAILABLE"}
+                 "failureReason":"RECIPIENT_UNAVAILABLE","district":"COLOMBO","destinationDistrict":"KANDY"}
                 """.formatted(customerId));
         FailedTrigger trigger = new FailedTrigger();
 
@@ -125,7 +134,7 @@ class RoleTriggersTest {
                 assertThat(r.templateParams()).containsEntry("failureReason", "the recipient was not available"));
         List<TeamNotification> rows = trigger.teamNotifications(env);
         assertThat(rows).extracting(TeamNotification::audience)
-                .containsExactly("OPERATIONS", "MERCHANT:" + customerId); // the consumer keeps the merchant row only for a merchant company
+                .containsExactly("DISTRICT_OPS:KANDY", "MERCHANT:" + customerId); // the consumer keeps the merchant row only for a merchant company
         assertThat(rows.get(0).notificationType()).isEqualTo("OPS_DELIVERY_FAILED");
         assertThat(rows.get(0).body()).isEqualTo("Parcel SD-EEEE-FFFF could not be delivered: the recipient was not available.");
         assertThat(rows.get(1).notificationType()).isEqualTo("MERCHANT_DELIVERY_FAILED");
@@ -165,7 +174,8 @@ class RoleTriggersTest {
     private EventEnvelope statusEvent(String from, String to) {
         return envelope("parcel.status.changed", """
                 {"customerId":"%s","trackingNumber":"SD-EEEE-FFFF","previousPublicStatus":"%s","newPublicStatus":"%s",
-                 "failureReason":"RECIPIENT_UNAVAILABLE","timestamp":"2026-11-22T10:00:00Z"}
+                 "failureReason":"RECIPIENT_UNAVAILABLE","district":"KANDY","destinationDistrict":"KANDY",
+                 "timestamp":"2026-11-22T10:00:00Z"}
                 """.formatted(UUID.randomUUID(), from, to));
     }
 

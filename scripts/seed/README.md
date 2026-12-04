@@ -73,44 +73,71 @@ then `kubectl delete pvc --all -n swiftdrop-data`, `-n swiftdrop-messaging` and 
 ## A month of history (time-shift)
 
 Every event is stamped "now", so a fresh seed puts the whole history on one day and the analytics
-charts show a single spike. `timeshift.mjs` runs **once, after the last stage**, and spreads it out:
+charts show a single spike. `timeshift.mjs` runs **once, after the last stage**, and spreads it out
+over the past month, following the courier working day that dispatch enforces (read from its
+working hours and holidays; standard: Monday to Saturday, 08:00–17:00, pickups until 15:00):
 
-- each order's timeline is rebuilt step by step with realistic durations:
+- each order's timeline is rebuilt step by step:
 
-  | Step | Duration |
+  | Step | When |
   |---|---|
-  | booked → courier assigned | 10 min – 3 h (dispatchers work 07:00–21:00) |
-  | assigned → picked up | 30 min – 4 h |
-  | picked up → handed in at the hub | 1 – 5 h |
-  | hub steps (outbound, accepted) | 1 – 4 h each |
-  | at the hub → out for delivery | next morning 08:00–10:00 (same district handed in before 11:00: that afternoon; Standard to another district: sometimes a day later) |
-  | out for delivery → delivered / attempt failed | 30 min – 5 h / 1 – 6 h |
-  | attempt failed → returning → returned | 1 – 8 h, then the next day or so |
+  | booked | any day 07:00–23:00 (Same day only on a working day before the 11:00 cut-off) |
+  | booked → courier assigned | 10 min – 2 h, only until the 15:00 pickup cut-off, else the next working morning |
+  | assigned → picked up | 30 min – 4 h, the same day |
+  | picked up → handed in at the hub | 1 – 5 h, by 17:00 the same day |
+  | at the hub → out for delivery | a later working morning, 08:30–10:00: Express the next working day, Standard 1–2 working days (same district) or 2–3 (other district), so the promised day is nearly always kept; a second attempt goes out the next working morning |
+  | out for delivery → delivered / attempt failed | 30 min – 5 h / 1 – 6 h, before 17:00 |
+  | attempt failed → returning → returned | 1 – 8 working hours, then back at the sender a working day or two later |
   | booked → cancelled | 10 min – 4 h |
 
-  Courier steps happen 08:00–19:30 Colombo time; bookings 07:00–23:00. Finished orders are booked
-  0–29 days ago (more in recent days, so charts show growth); orders still in progress end a
-  realistic time before now (a parcel is never "out for delivery" for days);
+  Courier steps never fall on a Sunday, a holiday or outside working hours. Finished orders are
+  booked 0–29 days ago (more in recent days, so charts show growth); orders still in progress end
+  a few working hours before now (a parcel is never "out for delivery" for days). A shop's parcels
+  paid in one visit are picked up and handed in together;
 - rows that stand for a step take that step's new time in every database: delivery's audit
-  trail and pickup/hand-in/delivered/returned times, the proof photo (minutes before delivery), dispatch's
-  assignment and pickup times, analytics events and projection fields, and notifications; any other
-  timestamp is placed between the new step times; the promised delivery day moves with the booking day;
-- the cash follows: each fee at its pickup, a shop's payment when its parcels were collected, a
-  courier's handover at the end of that round, its count, the deposit later that day and the admin's
-  confirmation the next day, so revenue on the Analytics page spreads over the month too;
+  trail and pickup/hand-in/delivered/returned times, the proof photo (minutes before delivery),
+  dispatch's assignment and pickup times, and notifications; any other timestamp is placed between
+  the new step times. The promised delivery day is worked out again from the new booking time with
+  the order service's rules;
+- analytics builds its reports from the times inside its stored events (the payloads), so those
+  are moved too, and analytics-ai-service is restarted to rebuild every report with its own rules.
+  (Moving only the `occurred_at` column is not enough: the next analytics migration that rebuilds
+  the reports would put everything back on the seed day.)
+- the cash follows: each fee at its pickup, a shop's payment at its visit, a courier's handover at
+  the end of the working day, its count, the deposit later that day and the admin's confirmation the
+  next working morning, so revenue on the Analytics page spreads over the month too;
+- seeded couriers' shifts move to each courier's last working day (check-in from 07:30, one lunch
+  break, finished around 17:00);
 - merchants get a story built backwards from their first B2B order: the owner signs up, the business
   applies, its district's dispatcher approves it in office hours, an API key is created, then the orders arrive; the
   pending application is a day or two old and the rejected one a couple of weeks;
-- the analytics daily and per-courier totals are rebuilt with the analytics service's own rules;
-  seeded accounts get believable sign-up dates.
+- seeded accounts get believable sign-up dates.
 
-It only touches seeded data (`@example.com` customers and merchants), refuses to run a second time, and edits
-demo data directly in the service databases through `kubectl exec` (no schema or code changes).
+It only touches seeded data (`@example.com` customers and merchants) and edits it directly in the
+service databases through `kubectl exec` (no schema or code changes).
 
 ```bash
-node scripts/seed/timeshift.mjs --dry-run   # show the planned spread, change nothing
+node scripts/seed/timeshift.mjs --dry-run   # show the planned spread and the working-day checks, change nothing
 node scripts/seed/timeshift.mjs             # apply (run-local.sh does this as its last stage)
 ```
+
+### Running it again on shifted data
+
+It refuses a second run unless you pass `--force`. A second run is safe, because each new timeline
+depends only on the order of the steps, and analytics still holds the original times. Once people
+have used the demo accounts, though, their newer orders cannot be told apart from seeded ones by
+account. So also pass `--seeded-before` with a time after the seed finished and before anyone used
+the system (UTC; seed orders are booked before it, real use after it). Back up first:
+
+```bash
+bash scripts/db/backup-aks.sh
+node scripts/seed/timeshift.mjs --dry-run --force --seeded-before=2026-11-27T03:00:00Z
+node scripts/seed/timeshift.mjs --force --seeded-before=2026-11-27T03:00:00Z
+```
+
+Orders booked later keep their times, and so do cash handovers and deposits that include their
+cash, and an API key's last use by them. To test against a restored copy in local Docker containers
+named `<prefix><db>` instead of the cluster, set `TIMESHIFT_DOCKER_PREFIX=<prefix>`.
 
 ## Couriers seeded before vehicles existed
 

@@ -6,13 +6,13 @@ import type { TrayItem } from './NotificationTray';
 import { notificationMeta, resolveNotificationType } from './notificationTypes';
 
 /** Unread count for the navigation badge, polled every 20 seconds (Member 9 spec). */
-export function useUnreadNotificationCount(): number {
+export function useUnreadNotificationCount(enabled = true): number {
   const token = useAuthStore((s) => s.token);
   const isDevSession = useAuthStore((s) => s.isDevSession);
   const { data = 0 } = useQuery({
     queryKey: ['notifications', 'unread-count'],
     queryFn: notificationApi.getUnreadCount,
-    enabled: !!token && !isDevSession,
+    enabled: enabled && !!token && !isDevSession,
     refetchInterval: 20_000,
     staleTime: 10_000,
     retry: false

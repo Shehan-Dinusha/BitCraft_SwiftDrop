@@ -43,7 +43,10 @@ public class StaffInviteTrigger implements NotificationTrigger {
             return List.of();
         }
         String hours = payload.hasNonNull("expiresInHours") ? payload.get("expiresInHours").asText() : "72";
+        // The reference is the invite's event id: the dispatcher reports the email's outcome under it
+        // (StaffInviteResultPublisher), so IAM can match the result to the invite it belongs to.
+        String inviteEventId = envelope.eventId() != null ? envelope.eventId().toString() : null;
         return NotificationTrigger.email(recipientId.get(), SensitiveTemplates.STAFF_INVITE,
-                Map.of("inviteUrl", inviteUrl, "expiresInHours", hours), null);
+                Map.of("inviteUrl", inviteUrl, "expiresInHours", hours), inviteEventId);
     }
 }

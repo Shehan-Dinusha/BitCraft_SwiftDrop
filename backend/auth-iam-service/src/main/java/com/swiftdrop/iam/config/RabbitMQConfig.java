@@ -1,5 +1,6 @@
 package com.swiftdrop.iam.config;
 
+import com.swiftdrop.contracts.events.EventRoutingKeys;
 import org.springframework.amqp.core.Binding;
 import org.springframework.amqp.core.BindingBuilder;
 import org.springframework.amqp.core.Queue;
@@ -61,5 +62,23 @@ public class RabbitMQConfig {
         return BindingBuilder.bind(merchantEventsQueue)
                 .to(swiftdropExchange)
                 .with(MERCHANT_APPROVED_ROUTING_KEY);
+    }
+
+    // ── Staff invite email results (from notification-service) ───────────────
+
+    public static final String INVITE_EMAIL_RESULTS_QUEUE = "swiftdrop.iam.invite-email.results";
+
+    @Bean
+    public Queue inviteEmailResultsQueue() {
+        return QueueBuilder.durable(INVITE_EMAIL_RESULTS_QUEUE)
+                .withArgument("x-queue-type", "quorum")
+                .build();
+    }
+
+    @Bean
+    public Binding inviteEmailResultsBinding(Queue inviteEmailResultsQueue, TopicExchange swiftdropExchange) {
+        return BindingBuilder.bind(inviteEmailResultsQueue)
+                .to(swiftdropExchange)
+                .with(EventRoutingKeys.STAFF_INVITE_EMAIL_RESULT);
     }
 }

@@ -5,6 +5,7 @@ import com.swiftdrop.contracts.enums.UserRole;
 import com.swiftdrop.contracts.enums.UserStatus;
 import com.swiftdrop.contracts.events.auth.AuthStaffInviteEvent;
 import com.swiftdrop.iam.config.OtpProperties;
+import com.swiftdrop.iam.domain.entity.InviteEmailStatus;
 import com.swiftdrop.iam.domain.entity.UserAccount;
 import com.swiftdrop.iam.domain.repository.UserAccountRepository;
 import com.swiftdrop.iam.exception.AuthException;
@@ -65,6 +66,17 @@ class StaffInviteServiceTest {
     }
 
     @Test
+    void eachInviteStartsAsPendingUnderItsOwnEventId() {
+        when(repository.save(any(UserAccount.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        service.sendInvite(courier);
+        ArgumentCaptor<AuthStaffInviteEvent> event = ArgumentCaptor.forClass(AuthStaffInviteEvent.class);
+        verify(publisher).publish(event.capture());
+
+        assertThat(courier.getInviteEmailStatus()).isEqualTo(InviteEmailStatus.PENDING);
+        assertThat(courier.getInviteEmailEventId()).isEqualTo(event.getValue().eventId());
+    }
+
+    @Test
     void anInactiveAccountCannotBeInvited() {
         courier.setStatus(UserStatus.SUSPENDED);
 
@@ -93,6 +105,8 @@ class StaffInviteServiceTest {
         assertThat(accepted.getPasswordHash()).isEqualTo("encoded");
         assertThat(accepted.isInvitePending()).isFalse();
         assertThat(accepted.getInviteExpiresAt()).isNull();
+        assertThat(accepted.getInviteEmailStatus()).isNull();
+        assertThat(accepted.getInviteEmailEventId()).isNull();
         verify(passwordPolicy).validate("NewPassword1", "kasun.colombo", "kasun@example.com");
     }
 

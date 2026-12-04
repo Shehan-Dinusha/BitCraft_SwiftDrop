@@ -48,4 +48,12 @@ public final class EventRoutingKeys {
      * Under {@code notification.} for the same reason as {@link #AUTH_OTP_REQUESTED}.
      */
     public static final String AUTH_STAFF_INVITE = "notification.auth.invite";
+
+    /**
+     * notification-service reports whether the invite email of an {@link #AUTH_STAFF_INVITE} event was
+     * handed to the email provider, so auth-iam-service can show the dispatcher a failed invite.
+     * Outside {@code notification.#} (which would loop back to notification-service) and {@code auth.#}
+     * (a queue with no consumer): only IAM's invite-email queue binds it.
+     */
+    public static final String STAFF_INVITE_EMAIL_RESULT = "staff.invite.email.result";
 }

@@ -34,9 +34,10 @@ class StaffInviteTriggerTest {
     @DisplayName("Builds a STAFF_INVITE email carrying the link and expiry")
     void buildsInviteEmail() {
         UUID recipient = UUID.randomUUID();
+        UUID inviteEventId = UUID.randomUUID();
         EventEnvelope envelope = envelope("""
                 {"eventId":"%s","recipientId":"%s","role":"COURIER","inviteUrl":"%s","expiresInHours":72}
-                """.formatted(UUID.randomUUID(), recipient, LINK));
+                """.formatted(inviteEventId, recipient, LINK));
 
         assertThat(trigger.matches(envelope)).isTrue();
         List<DispatchNotificationRequest> requests = trigger.build(envelope);
@@ -47,6 +48,8 @@ class StaffInviteTriggerTest {
         assertThat(request.channel()).isEqualTo("EMAIL");
         assertThat(request.templateCode()).isEqualTo(SensitiveTemplates.STAFF_INVITE);
         assertThat(request.templateParams()).containsEntry("inviteUrl", LINK).containsEntry("expiresInHours", "72");
+        assertThat(request.referenceId()).as("the result is reported under the invite's event id")
+                .isEqualTo(inviteEventId.toString());
     }
 
     @Test

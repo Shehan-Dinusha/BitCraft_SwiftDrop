@@ -2097,6 +2097,8 @@ export interface components {
              * @description When the pending invite link expires; null when no invite is pending.
              */
             inviteExpiresAt?: string | null;
+            /** @description What became of the pending invite's email; null when no invite is pending or it predates tracking. */
+            inviteEmailStatus?: components["schemas"]["InviteEmailStatus"] | null;
         };
         ApiResponseUserProfile: {
             success?: boolean;
@@ -2163,6 +2165,11 @@ export interface components {
         UserRole: "CUSTOMER" | "MERCHANT" | "COURIER" | "DISPATCHER" | "SYSTEM_ADMIN";
         /** @enum {string} */
         UserStatus: "ACTIVE" | "SUSPENDED" | "DEACTIVATED";
+        /**
+         * @description PENDING: not reported yet. SENT: the email provider accepted the invite email. FAILED: the invite email was not sent; resend it.
+         * @enum {string}
+         */
+        InviteEmailStatus: "PENDING" | "SENT" | "FAILED";
         /** @enum {string} */
         SriLankanDistrict: "COLOMBO" | "GAMPAHA" | "KALUTARA" | "KANDY" | "MATALE" | "NUWARA_ELIYA" | "GALLE" | "MATARA" | "HAMBANTOTA" | "JAFFNA" | "KILINOCHCHI" | "MANNAR" | "VAVUNIYA" | "MULLAITIVU" | "BATTICALOA" | "AMPARA" | "TRINCOMALEE" | "KURUNEGALA" | "PUTTALAM" | "ANURADHAPURA" | "POLONNARUWA" | "BADULLA" | "MONARAGALA" | "RATNAPURA" | "KEGALLE";
     };
