@@ -259,8 +259,16 @@ function Webhooks() {
         </p>
         <Code label="order.created">{pretty(CREATED_EVENT)}</Code>
         <p>
-          <Mono>merchantOrderReference</Mono> is empty for now. Match events to your orders by{' '}
-          <Mono>orderId</Mono> or <Mono>trackingNumber</Mono>.
+          <Mono>merchantOrderReference</Mono> is the <Mono>externalRef</Mono> you sent when you
+          created the order, exactly as you sent it. We record it when the order is booked, so{' '}
+          <Mono>order.created</Mono> and every <Mono>parcel.status.changed</Mono> for that order
+          carry the same value, also when we retry a message or you replay it. It is{' '}
+          <Mono>null</Mono> for orders booked before we started sending it; we do not fill it in
+          later. A customer&apos;s own booking is not your order and is never sent to you.
+        </p>
+        <p>
+          Match events to your orders by <Mono>merchantOrderReference</Mono> when it is set, and
+          otherwise by <Mono>orderId</Mono> or <Mono>trackingNumber</Mono>, which are always there.
         </p>
         <p>
           <strong>Which events to choose.</strong> <Mono>parcel.status.changed</Mono> covers the whole

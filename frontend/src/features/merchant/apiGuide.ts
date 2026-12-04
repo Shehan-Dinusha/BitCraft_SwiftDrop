@@ -97,7 +97,7 @@ export const STATUS_EVENT = {
   occurredAt: '2026-11-22T09:30:00Z',
   data: {
     orderId: ORDER_ID,
-    merchantOrderReference: null,
+    merchantOrderReference: ORDER_REQUEST.externalRef,
     trackingNumber: 'SD-7K4M-9QX2',
     status: 'OUT_FOR_DELIVERY',
     previousStatus: 'IN_TRANSIT',
@@ -112,7 +112,7 @@ export const CREATED_EVENT = {
   occurredAt: '2026-11-22T06:10:00Z',
   data: {
     orderId: ORDER_ID,
-    merchantOrderReference: null,
+    merchantOrderReference: ORDER_REQUEST.externalRef,
     trackingNumber: 'SD-7K4M-9QX2',
     speed: 'STANDARD'
   }
