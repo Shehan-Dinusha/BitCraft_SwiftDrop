@@ -74,8 +74,9 @@ public class InboundEventIngestionService {
 
     private IngestionResult ingestOrderCreated(DecodedInboundEvent event) {
         UUID claimedMerchantId = event.claimedMerchantId();
+        // The decoder leaves the merchant reference null unless the event claims a merchant.
         ingestionRepository.insertOrderOwnershipIfAbsent(event.orderId(), claimedMerchantId,
-                event.trackingNumber(), event.eventId());
+                event.trackingNumber(), event.merchantOrderReference(), event.eventId());
         OrderMerchantMapping ownership = orderMerchantMappingRepository.findById(event.orderId())
                 .orElseThrow(() -> new IllegalStateException("Order ownership missing after insert"));
         if (!Objects.equals(ownership.getMerchantId(), claimedMerchantId)) {

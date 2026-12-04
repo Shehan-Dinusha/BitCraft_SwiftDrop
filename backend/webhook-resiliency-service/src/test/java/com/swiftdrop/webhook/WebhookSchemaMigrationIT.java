@@ -257,14 +257,18 @@ class WebhookSchemaMigrationIT {
             UUID e2 = UUID.randomUUID();
             insertEvent(e1, first, "{}");
             insertEvent(e2, second, "{}");
-            ingestion.insertOrderOwnershipIfAbsent(first, merchant, "SD-1", e1);
-            ingestion.insertOrderOwnershipIfAbsent(second, merchant, "SD-2", e2);
+            ingestion.insertOrderOwnershipIfAbsent(first, merchant, "SD-1", "SHOP-1", e1);
+            ingestion.insertOrderOwnershipIfAbsent(second, merchant, "SD-2", null, e2);
             // Second claim on the same order is ignored by the conflict-safe insert...
-            ingestion.insertOrderOwnershipIfAbsent(first, UUID.randomUUID(), "SD-X", e2);
+            ingestion.insertOrderOwnershipIfAbsent(first, UUID.randomUUID(), "SD-X", "SHOP-X", e2);
         });
         assertThat(context.getBean(OrderMerchantMappingRepository.class).findByMerchantId(merchant)).hasSize(2);
         assertThat(context.getBean(OrderMerchantMappingRepository.class).findById(first).orElseThrow().getMerchantId())
                 .isEqualTo(merchant);
+        assertThat(context.getBean(OrderMerchantMappingRepository.class).findById(first).orElseThrow().getMerchantOrderRef())
+                .isEqualTo("SHOP-1");
+        assertThat(context.getBean(OrderMerchantMappingRepository.class).findById(second).orElseThrow().getMerchantOrderRef())
+                .isNull();
         // ...and rejected by the primary key when inserted directly.
         assertThatThrownBy(() -> jdbc.update(
                 "INSERT INTO order_merchant_map (order_id, merchant_id, source_event_id) SELECT ?, ?, event_id FROM inbound_events LIMIT 1",
