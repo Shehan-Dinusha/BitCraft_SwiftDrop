@@ -50,6 +50,7 @@ Every event serialized onto the bus complies with the following baseline rules:
 | `timestamp` | `Instant` (ISO 8601) | No | Order creation UTC timestamp | Safe |
 | `lengthCm`, `widthCm`, `heightCm` | `BigDecimal` | Yes | Parcel size; absent in events published before it was added | Safe |
 | `actualWeightKg` | `BigDecimal` | Yes | Parcel weight; absent in events published before it was added | Safe |
+| `externalRef` | `String` | Yes | The merchant's own order reference, exactly as sent to `POST /internal/v1/orders`; unique per merchant, at most 128 characters from `[A-Za-z0-9._:/#-]`. Null for customer orders and absent in events published before it was added | Safe |
 
 #### Example JSON Payload
 ```json
@@ -70,7 +71,8 @@ Every event serialized onto the bus complies with the following baseline rules:
   "lengthCm": 30,
   "widthCm": 20,
   "heightCm": 10,
-  "actualWeightKg": 2.5
+  "actualWeightKg": 2.5,
+  "externalRef": "SHOP-2026-000123"
 }
 ```
 
