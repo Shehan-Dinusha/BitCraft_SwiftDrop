@@ -60,6 +60,7 @@ exception/
 - Add migrations as new versioned files: `V<N>__<description>.sql`.
 - Never rewrite an already-applied migration. Verify the entity, repository, migration, local JDBC URL, and AKS JDBC URL together.
 - Do not introduce a database dependency into `api-gateway`.
+- analytics-ai-service builds its reports from the event **payloads** stored in `processed_telemetry_events` (`timestamp`, `assignedAt`), not from the `occurred_at` column. A migration that sets `projection_applied = FALSE` rebuilds every report from those payload times when the service starts. So any data fix that moves times (such as `scripts/seed/timeshift.mjs`) must move the payload times too, or the next rebuild undoes it.
 
 ## Validation
 
