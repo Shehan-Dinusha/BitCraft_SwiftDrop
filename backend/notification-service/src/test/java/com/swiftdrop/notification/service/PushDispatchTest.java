@@ -59,7 +59,7 @@ class PushDispatchTest {
     @BeforeEach
     void setUp() {
         dispatcher = new MultiChannelNotificationDispatcher(preferenceRepository, logRepository, templateRenderer,
-                contactClient, emailSender, new EmailHtmlRenderer(), devicePushService);
+                contactClient, emailSender, new EmailHtmlRenderer(), devicePushService, null);
         lenient().when(preferenceRepository.findByRecipientId(user)).thenReturn(Optional.empty());
         lenient().when(templateRenderer.renderTemplate(any(), anyMap()))
                 .thenReturn(new TemplateRendererService.RenderedNotification("Subject", "Body", "EMAIL"));

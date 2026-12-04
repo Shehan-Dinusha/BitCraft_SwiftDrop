@@ -16,4 +16,12 @@ public interface EmailSender {
 
     /** Short provider name for logs, for example {@code mock} or {@code azure}. */
     String providerName();
+
+    /**
+     * True when messages really leave for the recipient's mailbox. Only then are reserved test
+     * addresses (such as {@code @example.com}) skipped, since mail to them can only bounce.
+     */
+    default boolean deliversRealMail() {
+        return false;
+    }
 }

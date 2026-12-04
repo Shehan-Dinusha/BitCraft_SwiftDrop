@@ -59,11 +59,23 @@ function accountBadge(courier: UserProfileItem): AccountBadge {
   if (courier.status === 'DEACTIVATED') return { label: 'Deactivated', className: 'bg-status-danger-bg text-status-danger-fg' };
   if (courier.invitePending) {
     const expired = courier.inviteExpiresAt ? new Date(courier.inviteExpiresAt) < new Date() : false;
-    return expired
-      ? { label: 'Invite expired', className: 'bg-status-danger-bg text-status-danger-fg' }
-      : { label: 'Invite sent', className: 'bg-brand-subtle text-brand-primary' };
+    if (expired) return { label: 'Invite expired', className: 'bg-status-danger-bg text-status-danger-fg' };
+    if (courier.inviteEmailStatus === 'FAILED') {
+      return { label: 'Invite not delivered', className: 'bg-status-danger-bg text-status-danger-fg' };
+    }
+    if (courier.inviteEmailStatus === 'PENDING') {
+      return { label: 'Sending invite', className: 'bg-brand-subtle text-brand-primary' };
+    }
+    return { label: 'Invite sent', className: 'bg-brand-subtle text-brand-primary' };
   }
   return { label: 'Active', className: 'bg-status-success-bg text-status-success-fg' };
+}
+
+/** How long after an invite the list keeps checking for its email result. */
+const INVITE_WATCH_MS = 60_000;
+
+function inviteUndelivered(courier: UserProfileItem) {
+  return courier.invitePending && courier.status === 'ACTIVE' && courier.inviteEmailStatus === 'FAILED';
 }
 
 /**
@@ -81,8 +93,19 @@ export function CourierManagementPage() {
   const [statusChange, setStatusChange] = useState<{ courier: UserProfileItem; status: UserStatus }>();
   const [rowError, setRowError] = useState('');
   const [busyId, setBusyId] = useState<string>();
+  // The invite email's outcome arrives a moment after the invite: check briefly, not forever.
+  const [watchInvitesUntil, setWatchInvitesUntil] = useState(0);
 
-  const couriers = useQuery({ queryKey: ['couriers'], queryFn: () => listCouriers(), retry: false });
+  const couriers = useQuery({
+    queryKey: ['couriers'],
+    queryFn: () => listCouriers(),
+    retry: false,
+    refetchInterval: (query) =>
+      Date.now() < watchInvitesUntil &&
+      (query.state.data ?? []).some((courier) => courier.invitePending && courier.inviteEmailStatus === 'PENDING')
+        ? 3000
+        : false
+  });
   const profiles = useQuery({ queryKey: ['courier-profiles'], queryFn: dispatchApi.getCourierProfiles, retry: false });
   const shifts = useQuery({
     queryKey: ['courier-shifts', user?.district],
@@ -108,6 +131,7 @@ export function CourierManagementPage() {
           .some((value) => value!.toLowerCase().includes(term))
   );
   const pending = (couriers.data ?? []).filter((courier) => courier.invitePending).length;
+  const undelivered = (couriers.data ?? []).filter(inviteUndelivered).length;
   const withoutVehicle = (couriers.data ?? []).filter(
     (courier) => !courier.invitePending && courier.id && !profileById.has(courier.id)
   ).length;
@@ -127,7 +151,8 @@ export function CourierManagementPage() {
     setNotice('');
     try {
       await resendCourierInvite(courier.id);
-      setNotice(`A new invite was emailed to ${courier.email}. The previous link no longer works.`);
+      setNotice(`A new invite is on its way to ${courier.email}. The previous link no longer works.`);
+      setWatchInvitesUntil(Date.now() + INVITE_WATCH_MS);
       await refresh();
     } catch (error) {
       setRowError(errorText(error, 'Could not resend the invite.'));
@@ -216,6 +241,16 @@ export function CourierManagementPage() {
           className="rounded-xl border border-status-danger-border bg-status-danger-bg px-4 py-3 text-sm text-status-danger-fg"
         >
           {rowError || errorText(loadError, 'Could not load couriers.')}
+        </div>
+      )}
+      {undelivered > 0 && (
+        <div
+          role="alert"
+          className="rounded-xl border border-status-danger-border bg-status-danger-bg px-4 py-3 text-sm text-status-danger-fg"
+        >
+          {undelivered === 1
+            ? '1 invite email was not delivered. Check the email address, then resend it.'
+            : `${undelivered} invite emails were not delivered. Check the email addresses, then resend them.`}
         </div>
       )}
 
@@ -354,6 +389,7 @@ export function CourierManagementPage() {
         onAdded={async (courier) => {
           setAdding(false);
           setNotice(`${courier.firstName} was registered. An invite is on its way to ${courier.email}.`);
+          setWatchInvitesUntil(Date.now() + INVITE_WATCH_MS);
           await refresh();
         }}
       />

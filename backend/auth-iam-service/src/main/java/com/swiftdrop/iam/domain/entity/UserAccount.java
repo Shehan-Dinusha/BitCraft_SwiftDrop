@@ -80,6 +80,15 @@ public class UserAccount {
     @Column(name = "invite_expires_at")
     private Instant inviteExpiresAt;
 
+    /** Event id of the latest invite: notification-service reports that invite email's outcome under it. */
+    @Column(name = "invite_email_event_id")
+    private UUID inviteEmailEventId;
+
+    /** What became of the latest invite email; null for invites issued before it was tracked. */
+    @Enumerated(EnumType.STRING)
+    @Column(name = "invite_email_status", length = 16)
+    private InviteEmailStatus inviteEmailStatus;
+
     @Column(name = "last_login_at")
     private Instant lastLoginAt;
 
@@ -241,10 +250,26 @@ public class UserAccount {
         return inviteTokenHash != null;
     }
 
+    public UUID getInviteEmailEventId() {
+        return inviteEmailEventId;
+    }
+
+    public InviteEmailStatus getInviteEmailStatus() {
+        return inviteEmailStatus;
+    }
+
+    /** A new invite email is on its way: its outcome will be reported under {@code inviteEventId}. */
+    public void startInviteEmail(UUID inviteEventId) {
+        this.inviteEmailEventId = inviteEventId;
+        this.inviteEmailStatus = InviteEmailStatus.PENDING;
+    }
+
     /** Forgets the invite: called once a password is set by any route. */
     public void clearInvite() {
         this.inviteTokenHash = null;
         this.inviteExpiresAt = null;
+        this.inviteEmailEventId = null;
+        this.inviteEmailStatus = null;
     }
 
     public Instant getAvatarUpdatedAt() {

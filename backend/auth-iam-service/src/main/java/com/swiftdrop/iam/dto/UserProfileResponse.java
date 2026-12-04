@@ -3,6 +3,7 @@ package com.swiftdrop.iam.dto;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import com.swiftdrop.contracts.enums.UserRole;
 import com.swiftdrop.contracts.enums.UserStatus;
+import com.swiftdrop.iam.domain.entity.InviteEmailStatus;
 import io.swagger.v3.oas.annotations.media.Schema;
 
 import java.time.Instant;
@@ -28,6 +29,9 @@ public record UserProfileResponse(
         @Schema(description = "True while a staff account has not yet accepted its email invite.")
         boolean invitePending,
         @Schema(description = "When the pending invite link expires; null when no invite is pending.")
-        Instant inviteExpiresAt
+        Instant inviteExpiresAt,
+        @Schema(description = "What became of the pending invite's email; null when no invite is pending or it predates tracking.",
+                nullable = true)
+        InviteEmailStatus inviteEmailStatus
 ) {
 }

@@ -11,9 +11,11 @@ import com.swiftdrop.notification.domain.repository.RecipientPreferenceRepositor
 import com.swiftdrop.notification.dto.DispatchNotificationRequest;
 import com.swiftdrop.notification.dto.NotificationDispatchLogResponse;
 import com.swiftdrop.notification.dto.RecipientContact;
+import com.swiftdrop.notification.messaging.publisher.StaffInviteResultPublisher;
 import com.swiftdrop.notification.service.email.EmailHtmlRenderer;
 import com.swiftdrop.notification.service.email.EmailSender;
 import com.swiftdrop.notification.util.PiiMasker;
+import com.swiftdrop.notification.util.ReservedEmailDomains;
 import com.swiftdrop.notification.util.SensitiveTemplates;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,6 +41,7 @@ public class MultiChannelNotificationDispatcher {
     private final EmailSender emailSender;
     private final EmailHtmlRenderer emailHtmlRenderer;
     private final DevicePushService devicePushService;
+    private final StaffInviteResultPublisher staffInviteResultPublisher;
 
     /**
      * Executes omnichannel notification dispatch, verifying recipient preferences and logging the outcome.
@@ -101,6 +104,13 @@ public class MultiChannelNotificationDispatcher {
             log.warn("Notification dispatch failed: Missing destination for channel {}", channel);
             status = "FAILED";
             failureReason = "No valid " + channel + " destination address or phone provided";
+        } else if ("EMAIL".equals(channel) && ReservedEmailDomains.isReserved(destination)
+                && emailSender != null && emailSender.deliversRealMail()) {
+            // Demo and test accounts (@example.com and the like) can never receive mail: sending would
+            // only bounce, and bounces get the sending domain throttled. The mock provider still "sends".
+            log.info("Not emailing {}: reserved test domain", PiiMasker.maskDestination(destination));
+            status = "SUPPRESSED";
+            failureReason = "Reserved test address that cannot receive mail";
         } else {
             // EMAIL goes through the configured provider (mock or Azure); PUSH is the in-app inbox.
             try {
@@ -132,7 +142,27 @@ public class MultiChannelNotificationDispatcher {
                 .build();
 
         NotificationDispatchLog saved = logRepository.save(dispatchLog);
+        reportInviteResult(request, channel, status);
         return mapToResponse(saved);
+    }
+
+    /**
+     * A staff invite email's outcome goes back to IAM, so the dispatcher sees an invite that never left.
+     * Its reference is the invite's event id (StaffInviteTrigger); anything else is not an invite.
+     */
+    private void reportInviteResult(DispatchNotificationRequest request, String channel, String status) {
+        if (staffInviteResultPublisher == null || !"EMAIL".equals(channel) || request.recipientId() == null
+                || !SensitiveTemplates.STAFF_INVITE.equalsIgnoreCase(request.templateCode())
+                || request.referenceId() == null) {
+            return;
+        }
+        UUID inviteEventId;
+        try {
+            inviteEventId = UUID.fromString(request.referenceId());
+        } catch (IllegalArgumentException e) {
+            return;
+        }
+        staffInviteResultPublisher.publish(inviteEventId, request.recipientId(), "SENT".equals(status));
     }
 
     @Transactional(readOnly = true)

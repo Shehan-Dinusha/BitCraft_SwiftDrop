@@ -509,6 +509,7 @@ IAM stores only the SHA-256 of the token. Accepting the invite (`POST /api/v1/au
 sets the password, clears the token and signs the person in; a new invite replaces the old one. The
 email renders the link only when it matches the invite-link format, and like the one-time codes it
 goes only to the registered address, ignores the email-off preference and is redacted in the audit log.
+The email's outcome is reported back to IAM under this `eventId` (§2.15).
 
 #### Example JSON Payload
 ```json
@@ -520,6 +521,42 @@ goes only to the registered address, ignores the email-off preference and is red
   "inviteUrl": "https://app.example.com/invite#token=q3Z8s1Lk0Vd9rT2yWm5nB7xC4pF6hJ1aE0uGiKoYtRs",
   "expiresInHours": 72,
   "timestamp": "2026-11-21T09:00:00Z"
+}
+```
+
+---
+
+### 2.15 `staff.invite.email.result` — `StaffInviteEmailResultEvent`
+
+* **Producer:** `notification-service` (:8088): after it tried to email the link of a `notification.auth.invite` event (`StaffInviteResultPublisher`, sent after the dispatch log commits)
+* **Routing Key:** `staff.invite.email.result` (outside `notification.#`, which would loop back to notification-service, and `auth.#`, whose queue has no consumer)
+* **Destination Queues:** `swiftdrop.iam.invite-email.results`
+* **Consumers:** `auth-iam-service` (`StaffInviteEmailResultHandler`): sets `inviteEmailStatus` on the account, shown on the Couriers page
+
+#### Field Specification
+
+| Field Name | Type | Nullable | Description | Privacy / PII |
+|---|---|---|---|---|
+| `eventId` | `UUID` | No | Unique event identifier | Safe |
+| `correlationId` | `UUID` | No | Trace correlation identifier | Safe |
+| `inviteEventId` | `UUID` | No | `eventId` of the `AuthStaffInviteEvent` this result is for | Safe |
+| `recipientId` | `UUID` | No | IAM user the invite is for | Safe |
+| `delivered` | `boolean` | No | `true` when the email provider accepted the message (`SENT`); `false` when it was rejected, had no address, or went to a reserved test domain | Safe |
+| `timestamp` | `Instant` | No | Event publication timestamp | Safe |
+
+IAM applies a result only when `inviteEventId` is the account's latest invite, so a late result for a
+replaced invite changes nothing and a duplicate sets the same value again. `delivered` means accepted by
+the provider: a later bounce is not reported. The event carries no address, link or provider error.
+
+#### Example JSON Payload
+```json
+{
+  "eventId": "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
+  "correlationId": "c0a80101-8b2e-4b71-9c8e-3a1b2c3d4e5f",
+  "inviteEventId": "7e8f9a0b-1c2d-4e3f-8a4b-5c6d7e8f9a0b",
+  "recipientId": "1a2b3c4d-5e6f-7a8b-9c0d-1e2f3a4b5c6d",
+  "delivered": false,
+  "timestamp": "2026-11-21T09:00:01Z"
 }
 ```
 

@@ -21,6 +21,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -34,7 +35,14 @@ import java.util.Map;
 public class AzureCommunicationEmailSender implements EmailSender {
 
     static final String SEND_PATH = "/emails:send?api-version=2023-03-31";
-    private static final DateTimeFormatter RFC_1123 = DateTimeFormatter.RFC_1123_DATE_TIME.withZone(ZoneOffset.UTC);
+    /**
+     * HTTP-date (RFC 7231 IMF-fixdate) with a two-digit day: {@code Fri, 04 Dec 2026 10:20:00 GMT}.
+     * Not {@link DateTimeFormatter#RFC_1123_DATE_TIME}: it writes days 1-9 without the leading zero
+     * ({@code Fri, 4 Dec}), which ACS rejects with HTTP 401 on the first nine days of every month.
+     */
+    static final DateTimeFormatter HTTP_DATE = DateTimeFormatter
+            .ofPattern("EEE, dd MMM yyyy HH:mm:ss 'GMT'", Locale.US)
+            .withZone(ZoneOffset.UTC);
 
     private final URI sendUri;
     private final String signedHost;
@@ -68,7 +76,7 @@ public class AzureCommunicationEmailSender implements EmailSender {
     @Override
     public void send(String to, String subject, String plainTextBody, String htmlBody) {
         byte[] body = buildBody(to, subject, plainTextBody, htmlBody);
-        String date = RFC_1123.format(clock.instant());
+        String date = HTTP_DATE.format(clock.instant());
         String contentHash = base64(sha256(body));
         String signature = base64(hmacSha256("POST\n" + SEND_PATH + "\n" + date + ";" + signedHost + ";" + contentHash));
 
@@ -104,6 +112,11 @@ public class AzureCommunicationEmailSender implements EmailSender {
                 .map(path -> path.substring(path.lastIndexOf('/') + 1))
                 .filter(id -> !id.isBlank())
                 .orElse("unknown");
+    }
+
+    @Override
+    public boolean deliversRealMail() {
+        return true;
     }
 
     @Override
