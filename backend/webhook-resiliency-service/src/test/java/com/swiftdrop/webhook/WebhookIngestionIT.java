@@ -622,6 +622,9 @@ class WebhookIngestionIT {
         JsonNode data = body.path("data");
         assertThat(data.path("orderId").asText()).isEqualTo(orderId.toString());
         assertThat(data.path("trackingNumber").asText()).isEqualTo(trackingNumber);
+        // Booked with the 17-argument constructor (no externalRef): the field is present and null.
+        assertThat(data.has("merchantOrderReference")).isTrue();
+        assertThat(data.get("merchantOrderReference").isNull()).isTrue();
         assertThat(data.path("status").asText()).isEqualTo("CANCELLED");
         assertThat(data.path("previousStatus").asText()).isEqualTo("PICKUP_ASSIGNED");
         assertThat(data.path("failureReason").isNull()).isTrue();
