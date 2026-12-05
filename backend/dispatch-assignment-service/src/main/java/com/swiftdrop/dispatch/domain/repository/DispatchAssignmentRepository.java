@@ -1,6 +1,7 @@
 package com.swiftdrop.dispatch.domain.repository;
 
 import org.springframework.data.repository.query.Param;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import com.swiftdrop.dispatch.domain.entity.DispatchAssignment;
@@ -33,6 +34,17 @@ public interface DispatchAssignmentRepository extends JpaRepository<DispatchAssi
             + "com.swiftdrop.dispatch.domain.enums.AssignmentStatus.ASSIGNED, "
             + "com.swiftdrop.dispatch.domain.enums.AssignmentStatus.REASSIGNED) ORDER BY a.createdAt")
     List<DispatchAssignment> findAtShop(@Param("merchantId") UUID merchantId);
+
+    /** The shop's name as its newest named parcel has it. */
+    @Query(value = "SELECT merchant_name FROM dispatch_assignments WHERE merchant_id = :merchantId "
+            + "AND merchant_name IS NOT NULL ORDER BY created_at DESC LIMIT 1", nativeQuery = true)
+    Optional<String> findLatestMerchantName(@Param("merchantId") UUID merchantId);
+
+    /** Gives the shop's parcels that have no name yet this one. */
+    @Modifying
+    @Query("UPDATE DispatchAssignment a SET a.merchantName = :name WHERE a.merchantId = :merchantId "
+            + "AND a.customerId = :merchantId AND a.merchantName IS NULL")
+    int nameUnnamedParcels(@Param("merchantId") UUID merchantId, @Param("name") String name);
 
     List<DispatchAssignment> findByStatus(AssignmentStatus status);
 

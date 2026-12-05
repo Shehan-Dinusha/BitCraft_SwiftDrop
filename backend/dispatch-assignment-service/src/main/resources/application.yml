@@ -42,6 +42,8 @@ management:
 swiftdrop:
   # The cash ledger: a courier hands over their cash before ending a shift.
   delivery-service-url: ${DELIVERY_SERVICE_URL:http://localhost:8085}
+  # A shop's name for the dispatcher before the shop presses Ready.
+  merchant-service-url: ${MERCHANT_SERVICE_URL:http://localhost:8086}
 springdoc:
   # Service-to-service endpoints: the gateway never routes /internal/**, so keep them out of the public docs.
   paths-to-exclude:

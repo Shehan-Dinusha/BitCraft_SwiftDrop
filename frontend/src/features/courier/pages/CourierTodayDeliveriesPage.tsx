@@ -6,6 +6,9 @@ import { deliveryApi, type DeliverySessionResponse } from '@/services/api/delive
 import { SurfaceCard } from '@/design-system/components/SurfaceCard/SurfaceCard';
 import { FsmStatusBadge } from '@/design-system/components/FsmStatusBadge/FsmStatusBadge';
 import { Button } from '@/design-system/primitives/Button';
+import { ChoiceChip } from '@/design-system/components/ChoiceChip/ChoiceChip';
+import { apiErrorMessage } from '@/services/api/apiErrorMessage';
+import { courierDays } from '../utils/courierDays';
 import {
   Package,
   RefreshCw,
@@ -34,23 +37,31 @@ export function CourierTodayDeliveriesPage() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<FilterTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  // Recomputed per render so the list rolls over at midnight; the chosen day is kept by its date.
+  const days = courierDays();
+  const [dayIso, setDayIso] = useState(days[0].iso);
+  const day = days.find((d) => d.iso === dayIso) ?? days[0];
+  const isToday = day.iso === days[0].iso;
 
-  const loadDeliveries = useCallback(async (isRefresh = false) => {
-    try {
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
-      setErrorMsg(null);
+  const loadDeliveries = useCallback(
+    async (isRefresh = false) => {
+      try {
+        if (isRefresh) setRefreshing(true);
+        else setLoading(true);
+        setErrorMsg(null);
 
-      const data = await deliveryApi.getMyDeliveries('today');
-      setDeliveries(data || []);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Failed to load today’s deliveries.';
-      setErrorMsg(msg);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, []);
+        // "today" also brings unfinished deliveries from earlier days; a past day lists just that day.
+        const data = await deliveryApi.getMyDeliveries(isToday ? 'today' : day.iso);
+        setDeliveries(data || []);
+      } catch (err: unknown) {
+        setErrorMsg(apiErrorMessage(err, 'Your deliveries could not be loaded.'));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [isToday, day.iso]
+  );
 
   useEffect(() => {
     loadDeliveries();
@@ -103,13 +114,6 @@ export function CourierTodayDeliveriesPage() {
     }
   };
 
-  const todayDateString = new Intl.DateTimeFormat('en-US', {
-    weekday: 'long',
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric'
-  }).format(new Date());
-
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-4 md:p-6 pb-24" data-density="kinetic">
       {/* Top Header */}
@@ -117,14 +121,11 @@ export function CourierTodayDeliveriesPage() {
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-secondary">
             <Calendar className="h-3.5 w-3.5 text-brand-primary" />
-            <span>{todayDateString}</span>
+            <span>{day.longLabel}</span>
           </div>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-primary md:text-3xl">
-            Today's Deliveries
+            My deliveries
           </h1>
-          <p className="mt-0.5 text-sm text-secondary">
-            View, track, and manage all assigned deliveries for your current shift
-          </p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -147,11 +148,25 @@ export function CourierTodayDeliveriesPage() {
         </div>
       </header>
 
+      {/* Day picker: today and the 6 days before. Older days are with the dispatcher. */}
+      <div role="group" aria-label="Day" className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {days.map((d) => (
+          <ChoiceChip
+            key={d.iso}
+            selected={d.iso === day.iso}
+            onClick={() => setDayIso(d.iso)}
+            className="min-h-target shrink-0 whitespace-nowrap px-4"
+          >
+            {d.label}
+          </ChoiceChip>
+        ))}
+      </div>
+
       {/* Metric Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <SurfaceCard className="p-4 transition-all hover:border-brand-primary">
           <div className="flex items-center justify-between text-secondary">
-            <span className="text-xs font-medium">Total Today</span>
+            <span className="text-xs font-medium">{isToday ? 'Total today' : 'Total'}</span>
             <Package className="h-4 w-4 text-brand-primary" />
           </div>
           <div className="mt-2 text-2xl font-bold text-primary">{stats.total}</div>
@@ -289,13 +304,19 @@ export function CourierTodayDeliveriesPage() {
           <SurfaceCard className="p-10 text-center">
             <Package className="mx-auto h-12 w-12 text-muted" />
             <h3 className="mt-3 text-base font-bold text-primary">
-              {deliveries.length === 0 ? 'No deliveries today' : 'No matching deliveries'}
-            </h3>
-            <p className="mt-1 text-sm text-secondary">
               {deliveries.length === 0
-                ? 'You do not have any deliveries assigned for today yet. Start or check your shift dashboard.'
-                : 'Try adjusting your search query or filter tab.'}
-            </p>
+                ? isToday
+                  ? 'No deliveries today'
+                  : 'No deliveries on this day'
+                : 'No matching deliveries'}
+            </h3>
+            {deliveries.length > 0 || isToday ? (
+              <p className="mt-1 text-sm text-secondary">
+                {deliveries.length === 0
+                  ? 'You do not have any deliveries assigned for today yet. Start or check your shift dashboard.'
+                  : 'Try adjusting your search query or filter tab.'}
+              </p>
+            ) : null}
             {deliveries.length > 0 && (
               <Button
                 variant="secondary"

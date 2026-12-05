@@ -83,7 +83,7 @@ const routedNav: Record<ShellRole, NavEntry[]> = {
     },
     {
       id: 'today-deliveries',
-      label: "Today's deliveries",
+      label: 'My deliveries',
       shortLabel: 'Today',
       icon: 'package',
       to: '/courier/today-deliveries'

@@ -261,6 +261,8 @@ services:
       DB_URL: jdbc:postgresql://dispatch-postgres:5432/swiftdrop_dispatch
       # The cash ledger: a courier hands over their cash before ending a shift.
       DELIVERY_SERVICE_URL: http://delivery-execution-service:8085
+      # A shop's name for the dispatcher before the shop presses Ready.
+      MERCHANT_SERVICE_URL: http://merchant-b2b-service:8086
       DB_USERNAME: ${POSTGRES_USER:-swiftdrop}
       DB_PASSWORD: ${POSTGRES_PASSWORD:-changeme_pg}
       RABBITMQ_HOST: rabbitmq

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import { Button, StatusBanner, SurfaceCard, Tabs } from '@/design-system';
 import { Input } from '@/design-system/primitives/Input';
 import { useAuthStore } from '@/store/useAuthStore';
@@ -16,6 +16,7 @@ import { TableSkeleton } from '../components/dispatch/DispatchTable';
 import { IncomingTab, ReadyToSendTab } from '../components/dispatch/HubTabs';
 import { ReturnsTab, type ReturnStep } from '../components/dispatch/ReturnsTab';
 import { ToAssignTab } from '../components/dispatch/ToAssignTab';
+import { ParcelLookupDrawer } from '../components/dispatch/ParcelLookupDrawer';
 import { useDispatchData } from '../components/dispatch/useDispatchData';
 import {
   matchesCourier,
@@ -101,6 +102,7 @@ export function DispatchBoardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
   const [hubBusy, setHubBusy] = useState(false);
+  const [lookupOpen, setLookupOpen] = useState(false);
   // Hub steps done here, hidden at once while dispatch catches up. An order takes each step only once
   // per delivery attempt.
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
@@ -315,6 +317,14 @@ export function DispatchBoardPage() {
           <Button
             variant="outline"
             density="compact"
+            leftIcon={<Search />}
+            onClick={() => setLookupOpen(true)}
+          >
+            Find a parcel
+          </Button>
+          <Button
+            variant="outline"
+            density="compact"
             leftIcon={<RefreshCw className={fetching ? 'animate-spin' : undefined} />}
             onClick={() => void refresh()}
           >
@@ -369,6 +379,12 @@ export function DispatchBoardPage() {
         submitting={submitting}
         error={assignError}
         onSubmit={(courierId) => void handleAssign(courierId)}
+      />
+
+      <ParcelLookupDrawer
+        open={lookupOpen}
+        onClose={() => setLookupOpen(false)}
+        initialTrackingNumber={current.id === 'couriers' ? '' : query}
       />
     </main>
   );

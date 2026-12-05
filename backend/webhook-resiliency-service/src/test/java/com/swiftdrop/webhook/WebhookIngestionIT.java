@@ -381,10 +381,12 @@ class WebhookIngestionIT {
         assertThat(deliveryEndpoints(early)).isEmpty();
 
         ObjectNode created = orderCreated(orderId, merchant);
+        created.put("externalRef", REFERENCE);
         publish(CREATED, created);
         awaitInbound(created);
         assertThat(inboundStatus(early)).isEqualTo("RESOLVED");
         assertThat(deliveryEndpoints(early)).containsExactly(endpoint.getEndpointId());
+        assertThat(storedReference(orderId)).isEqualTo(REFERENCE);
         assertThat(dlqDepth()).isZero();
     }
 
@@ -413,16 +415,109 @@ class WebhookIngestionIT {
         UUID merchantB = UUID.randomUUID();
         endpoint(merchantB, "*", true);
         UUID orderId = UUID.randomUUID();
-        publish(CREATED, orderCreated(orderId, merchantA));
+        ObjectNode first = orderCreated(orderId, merchantA);
+        first.put("externalRef", REFERENCE);
+        publish(CREATED, first);
         ObjectNode conflicting = orderCreated(orderId, merchantB);
+        conflicting.put("externalRef", "OTHER-SHOP-REF");
         publish(CREATED, conflicting);
 
         Message dead = awaitDeadLetter();
         assertThat(new String(dead.getBody(), StandardCharsets.UTF_8)).isEqualTo(conflicting.toString());
         assertThat(jdbc.queryForObject("SELECT merchant_id::text FROM order_merchant_map WHERE order_id = ?",
                 String.class, orderId)).isEqualTo(merchantA.toString());
+        assertThat(storedReference(orderId)).isEqualTo(REFERENCE);
         assertThat(count("SELECT count(*) FROM inbound_events WHERE event_id = ?::uuid", conflicting.get("eventId").asText())).isZero();
         assertThat(count("SELECT count(*) FROM webhook_deliveries")).isZero();
+    }
+
+    // --- L. Merchant order reference (Step 18) ---------------------------------------------------------------------
+
+    /** Every special character the order service allows. */
+    private static final String REFERENCE = "A-1._:/#z";
+
+    @Test
+    void merchantOrderStoresItsReferenceExactly() {
+        UUID merchant = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        ObjectNode created = orderCreated(orderId, merchant);
+        created.put("externalRef", REFERENCE);
+        publish(CREATED, created);
+        awaitInbound(created);
+
+        assertThat(jdbc.queryForMap("""
+                SELECT merchant_id::text AS merchant_id, merchant_order_ref, source_event_id::text AS source_event_id
+                FROM order_merchant_map WHERE order_id = ?
+                """, orderId))
+                .containsEntry("merchant_id", merchant.toString())
+                .containsEntry("merchant_order_ref", REFERENCE)
+                .containsEntry("source_event_id", created.get("eventId").asText());
+        assertThat(dlqDepth()).isZero();
+    }
+
+    @Test
+    void merchantOrderPublishedBeforeTheFieldStoresNoReference() {
+        UUID merchant = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+
+        assertThat(ingest(CREATED, orderCreated(orderId, merchant)).outcome()).isEqualTo(IngestionResult.Outcome.RESOLVED);
+        assertThat(jdbc.queryForObject("SELECT merchant_id::text FROM order_merchant_map WHERE order_id = ?",
+                String.class, orderId)).isEqualTo(merchant.toString());
+        assertThat(storedReference(orderId)).isNull();
+    }
+
+    @Test
+    void customerOrdersNeverGetAMerchantReference() {
+        UUID customerOrder = UUID.randomUUID();
+        ObjectNode own = orderCreated(customerOrder, null);
+        own.put("externalRef", REFERENCE);
+        UUID namingAShop = UUID.randomUUID();
+        ObjectNode naming = orderCreated(namingAShop, null);
+        naming.put("merchantId", UUID.randomUUID().toString());
+        naming.put("externalRef", REFERENCE);
+
+        assertThat(ingest(CREATED, own).outcome()).isEqualTo(IngestionResult.Outcome.NO_MERCHANT);
+        assertThat(ingest(CREATED, naming).outcome()).isEqualTo(IngestionResult.Outcome.NO_MERCHANT);
+        // The order is still recorded (so its status events are not parked), but with no merchant and no reference.
+        for (UUID orderId : List.of(customerOrder, namingAShop)) {
+            assertThat(jdbc.queryForMap(
+                    "SELECT merchant_id, merchant_order_ref FROM order_merchant_map WHERE order_id = ?", orderId))
+                    .containsEntry("merchant_id", null).containsEntry("merchant_order_ref", null);
+        }
+    }
+
+    @Test
+    void sameOrderCreatedAgainChangesNothing() {
+        UUID merchant = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        ObjectNode created = orderCreated(orderId, merchant);
+        created.put("externalRef", REFERENCE);
+
+        assertThat(ingest(CREATED, created).outcome()).isEqualTo(IngestionResult.Outcome.RESOLVED);
+        assertThat(ingest(CREATED, created).outcome()).isEqualTo(IngestionResult.Outcome.DUPLICATE);
+        assertThat(count("SELECT count(*) FROM order_merchant_map WHERE order_id = ?", orderId)).isEqualTo(1);
+        assertThat(storedReference(orderId)).isEqualTo(REFERENCE);
+    }
+
+    @Test
+    void laterOrderCreatedNeverReplacesTheStoredReference() {
+        UUID merchant = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+        ObjectNode first = orderCreated(orderId, merchant);
+        first.put("externalRef", REFERENCE);
+        ingest(CREATED, first);
+
+        // Same owner, new event ids: one without a reference, one with another reference.
+        ObjectNode withoutReference = orderCreated(orderId, merchant);
+        ObjectNode otherReference = orderCreated(orderId, merchant);
+        otherReference.put("externalRef", "SHOP-OTHER");
+        assertThat(ingest(CREATED, withoutReference).outcome()).isEqualTo(IngestionResult.Outcome.RESOLVED);
+        assertThat(ingest(CREATED, otherReference).outcome()).isEqualTo(IngestionResult.Outcome.RESOLVED);
+
+        assertThat(count("SELECT count(*) FROM order_merchant_map WHERE order_id = ?", orderId)).isEqualTo(1);
+        assertThat(storedReference(orderId)).isEqualTo(REFERENCE);
+        assertThat(jdbc.queryForObject("SELECT source_event_id::text FROM order_merchant_map WHERE order_id = ?",
+                String.class, orderId)).isEqualTo(first.get("eventId").asText());
     }
 
     // --- H. Database failure ------------------------------------------------------------------------------------
@@ -527,6 +622,9 @@ class WebhookIngestionIT {
         JsonNode data = body.path("data");
         assertThat(data.path("orderId").asText()).isEqualTo(orderId.toString());
         assertThat(data.path("trackingNumber").asText()).isEqualTo(trackingNumber);
+        // Booked with the 17-argument constructor (no externalRef): the field is present and null.
+        assertThat(data.has("merchantOrderReference")).isTrue();
+        assertThat(data.get("merchantOrderReference").isNull()).isTrue();
         assertThat(data.path("status").asText()).isEqualTo("CANCELLED");
         assertThat(data.path("previousStatus").asText()).isEqualTo("PICKUP_ASSIGNED");
         assertThat(data.path("failureReason").isNull()).isTrue();
@@ -874,6 +972,11 @@ class WebhookIngestionIT {
     private List<UUID> deliveryEndpoints(UUID eventId) {
         return jdbc.queryForList("SELECT endpoint_id FROM webhook_deliveries WHERE inbound_event_id = ?",
                 UUID.class, eventId);
+    }
+
+    private String storedReference(UUID orderId) {
+        return jdbc.queryForObject("SELECT merchant_order_ref FROM order_merchant_map WHERE order_id = ?",
+                String.class, orderId);
     }
 
     private long count(String sql, Object... args) {

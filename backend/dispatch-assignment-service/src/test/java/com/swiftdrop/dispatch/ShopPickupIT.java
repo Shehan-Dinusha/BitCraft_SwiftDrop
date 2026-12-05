@@ -6,6 +6,7 @@ import com.swiftdrop.contracts.enums.OrderSpeed;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import com.swiftdrop.contracts.enums.UserRole;
 import com.swiftdrop.contracts.events.order.OrderCreatedEvent;
+import com.swiftdrop.dispatch.client.MerchantNameClient;
 import com.swiftdrop.dispatch.domain.entity.CourierShift;
 import com.swiftdrop.dispatch.domain.enums.AssignmentStatus;
 import com.swiftdrop.dispatch.domain.enums.ShiftStatus;
@@ -63,6 +64,9 @@ class ShopPickupIT {
     @MockitoBean
     private RabbitTemplate rabbitTemplate;
 
+    @MockitoBean
+    private MerchantNameClient merchantNames;
+
     @Autowired
     private MockMvc mockMvc;
 
@@ -110,6 +114,22 @@ class ShopPickupIT {
         assertThat(states(get(internal(""))).values()).containsOnly("ASSIGNED");
         assertThat(shifts.findByCourierId(van).orElseThrow().getActiveParcelsCount()).isEqualTo(3);
         status(assign(van, orders, TestCallers.dispatcher()), 409);
+    }
+
+    @Test
+    @DisplayName("The dispatcher sees the shop's name from booking on, before the shop presses Ready")
+    void nameBeforeReady() throws Exception {
+        org.mockito.Mockito.when(merchantNames.name(shop)).thenReturn(java.util.Optional.of("Lagoon Catch Exports"));
+
+        book(2, OrderSpeed.STANDARD);
+
+        JsonNode queue = ok(get("/api/v1/dispatch/unassigned"), TestCallers.dispatcher());
+        assertThat(queue).hasSize(2).allSatisfy(row -> {
+            assertThat(row.get("readyForPickup").asBoolean()).isFalse();
+            assertThat(row.get("merchantName").asText()).isEqualTo("Lagoon Catch Exports");
+        });
+        // Asked once: the second parcel copies the first one's name.
+        org.mockito.Mockito.verify(merchantNames, org.mockito.Mockito.times(1)).name(shop);
     }
 
     @Test

@@ -246,3 +246,32 @@ It deletes **everything**, including real people's accounts; the backup it print
 2. Run the checks in release step 6 and sign in with one account per role ([demo accounts](DEMO-ACCOUNTS.md)).
 3. Take a fresh backup.
 4. Afterwards, pause (`pause.sh`).
+
+### A demo outside courier working hours
+
+Dispatch and order booking check the real Sri Lanka clock, and the working day must close by 20:00. For an evening or Sunday demo, move their clock back and turn off the night shift clean-up (it closes every open shift hourly from 20:00). Only these two services change; every other service keeps real timestamps.
+
+1. Pick an offset that puts the demo in the morning: demo time + offset should land around 08:30–09:00 (before the 11:00 Same day cut-off). For a 20:15 demo, `-PT11H30M` gives 08:45.
+2. If the demo day is not a working day (Sunday, a holiday), add it on `/ops/working-days` first, and undo it afterwards.
+3. About 30 minutes before the demo:
+
+   ```bash
+   kubectl config current-context        # must be swiftdrop-aks
+   kubectl -n swiftdrop-apps set env deployment/dispatch-assignment-service \
+     SWIFTDROP_DEMO_CLOCK_OFFSET=-PT11H30M SWIFTDROP_SHIFTS_NIGHT_CLOSE_CRON=-
+   kubectl -n swiftdrop-apps set env deployment/customer-order-service SWIFTDROP_DEMO_CLOCK_OFFSET=-PT11H30M
+   kubectl -n swiftdrop-apps rollout status deployment/dispatch-assignment-service
+   kubectl -n swiftdrop-apps rollout status deployment/customer-order-service
+   kubectl -n swiftdrop-apps logs deployment/dispatch-assignment-service | grep "DEMO CLOCK"
+   ```
+
+   Couriers then check in as if it were morning. Shift and break times show the demo clock; deliveries, cash and proofs keep the real time.
+4. Afterwards, remove the settings (the `-` suffix deletes a variable). The next Helm deploy also drops them:
+
+   ```bash
+   kubectl -n swiftdrop-apps set env deployment/dispatch-assignment-service \
+     SWIFTDROP_DEMO_CLOCK_OFFSET- SWIFTDROP_SHIFTS_NIGHT_CLOSE_CRON-
+   kubectl -n swiftdrop-apps set env deployment/customer-order-service SWIFTDROP_DEMO_CLOCK_OFFSET-
+   ```
+
+   Courier shifts still open are closed by the night clean-up at the next full hour (it runs again from 20:00).

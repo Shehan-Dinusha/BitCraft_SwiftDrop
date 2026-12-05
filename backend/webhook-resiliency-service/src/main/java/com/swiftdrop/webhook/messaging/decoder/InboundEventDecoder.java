@@ -45,6 +45,8 @@ public class InboundEventDecoder {
 
     private static final Pattern SOURCE_SERVICE = Pattern.compile("[A-Za-z0-9._-]{1,100}");
     private static final int MAX_TRACKING_NUMBER_LENGTH = 64;
+    /** The width of {@code order_merchant_map.merchant_order_ref}, and the order service's own limit. */
+    private static final int MAX_MERCHANT_ORDER_REFERENCE_LENGTH = 128;
 
     private final ObjectMapper objectMapper;
 
@@ -88,6 +90,7 @@ public class InboundEventDecoder {
 
         UUID claimedMerchantId = null;
         String trackingNumber;
+        String merchantOrderReference = null;
         Instant occurredAt;
         switch (event) {
             case OrderCreatedEvent created -> {
@@ -96,6 +99,10 @@ public class InboundEventDecoder {
                     // A shop's order carries the shop as its customer. A customer's own order that merely names a
                     // shop is not the shop's: its updates must never reach that shop's endpoint.
                     claimedMerchantId = created.customerId() == null || named.equals(created.customerId()) ? named : null;
+                }
+                // Only a merchant's order has a merchant reference; one on any other order is never kept.
+                if (claimedMerchantId != null) {
+                    merchantOrderReference = boundedMerchantOrderReference(created.externalRef());
                 }
                 trackingNumber = created.trackingNumber();
                 occurredAt = created.timestamp();
@@ -114,7 +121,8 @@ public class InboundEventDecoder {
         payload.remove(NON_PERSISTED_FIELDS);
 
         return new DecodedInboundEvent(eventId, type, schemaVersion, sourceService(properties), correlationId,
-                orderId, claimedMerchantId, boundedTrackingNumber(trackingNumber), occurredAt, payload);
+                orderId, claimedMerchantId, boundedTrackingNumber(trackingNumber), merchantOrderReference, occurredAt,
+                payload);
     }
 
     private static String schemaVersion(MessageProperties properties) {
@@ -171,6 +179,15 @@ public class InboundEventDecoder {
 
     private static String boundedTrackingNumber(String trackingNumber) {
         return trackingNumber != null && trackingNumber.length() <= MAX_TRACKING_NUMBER_LENGTH ? trackingNumber : null;
+    }
+
+    /**
+     * The merchant's reference exactly as sent, or {@code null} if it is longer than the stored column. Too long is
+     * not a reason to reject the event: that would lose the order's ownership and park all its status updates.
+     * The allowed characters are the order service's rule and are not checked again here.
+     */
+    private static String boundedMerchantOrderReference(String reference) {
+        return reference != null && reference.length() <= MAX_MERCHANT_ORDER_REFERENCE_LENGTH ? reference : null;
     }
 
     private static NonRetryableIngestionException invalid(WebhookEventType type, String field) {

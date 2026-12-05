@@ -73,17 +73,21 @@ public class IngestionJdbcRepository {
     /**
      * Records the owner of an order unless one is already recorded. The caller compares the stored owner
      * with its claim afterwards, so a conflicting second claim is detected rather than silently ignored.
+     * An existing row is never changed: its merchant reference (possibly {@code null}) is kept even if a later
+     * {@code order.created} for the order carries another one.
      */
     public void insertOrderOwnershipIfAbsent(UUID orderId, UUID merchantId, String trackingNumber,
-                                             UUID sourceEventId) {
+                                             String merchantOrderReference, UUID sourceEventId) {
         var params = new MapSqlParameterSource()
                 .addValue("orderId", orderId, Types.OTHER)
                 .addValue("merchantId", merchantId, Types.OTHER)
                 .addValue("trackingNumber", trackingNumber, Types.VARCHAR)
+                .addValue("merchantOrderReference", merchantOrderReference, Types.VARCHAR)
                 .addValue("sourceEventId", sourceEventId, Types.OTHER);
         jdbc.update("""
-                INSERT INTO order_merchant_map (order_id, merchant_id, tracking_number, source_event_id)
-                VALUES (:orderId, :merchantId, :trackingNumber, :sourceEventId)
+                INSERT INTO order_merchant_map (order_id, merchant_id, tracking_number, merchant_order_ref,
+                                                source_event_id)
+                VALUES (:orderId, :merchantId, :trackingNumber, :merchantOrderReference, :sourceEventId)
                 ON CONFLICT (order_id) DO NOTHING
                 """, params);
     }

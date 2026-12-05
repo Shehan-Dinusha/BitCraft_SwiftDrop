@@ -206,6 +206,7 @@ class OrderPersistenceAndEventIT {
         assertThat(event.get("correlationId").asText()).isEqualTo(correlationId.toString());
         assertThat(event.get("lengthCm").decimalValue()).as("size for dispatch").isEqualByComparingTo("30");
         assertThat(event.get("actualWeightKg").decimalValue()).isEqualByComparingTo("2.4");
+        assertThat(event.hasNonNull("externalRef")).as("customer orders have no merchant reference").isFalse();
         assertThat(event.toString()).as("no personal data in the event").doesNotContain("Galle Road", "Perera", "0711234567", "kasun@example.com");
         assertNoFurtherEvents();
     }
@@ -236,6 +237,7 @@ class OrderPersistenceAndEventIT {
         assertThat(events.get(0).get("merchantId").asText()).isEqualTo(merchantId.toString());
         assertThat(events.get(0).get("customerId").asText()).isEqualTo(merchantId.toString());
         assertThat(events.get(0).get("correlationId").asText()).isEqualTo(correlationId.toString());
+        assertThat(events.get(0).get("externalRef").asText()).as("the merchant's own reference").isEqualTo(ref);
         assertNoFurtherEvents();
 
         String repeat = mockMvc.perform(post("/internal/v1/orders")

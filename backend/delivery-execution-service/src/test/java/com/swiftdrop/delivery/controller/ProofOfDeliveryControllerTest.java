@@ -49,6 +49,7 @@ class ProofOfDeliveryControllerTest {
                 1L,
                 deliveryId,
                 true,
+                "Recipient", null, true,
                 Instant.now(),
                 Instant.now()
         );
@@ -79,6 +80,7 @@ class ProofOfDeliveryControllerTest {
                 2L,
                 deliveryId,
                 true,
+                "Recipient", null, true,
                 Instant.now(),
                 Instant.now()
         );

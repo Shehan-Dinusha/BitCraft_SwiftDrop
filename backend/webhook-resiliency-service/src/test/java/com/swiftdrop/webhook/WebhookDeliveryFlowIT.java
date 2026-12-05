@@ -172,6 +172,8 @@ class WebhookDeliveryFlowIT {
                 .isEqualTo(new WebhookSigner().sign(secret, sentAt, request.body()));
         String body = new String(request.body());
         assertThat(body).contains("OUT_FOR_DELIVERY").contains("SD-7K2P-Q9XM");
+        // Step 18: the shop's own reference, from the order's ownership row.
+        assertThat(json.readTree(request.body()).at("/data/merchantOrderReference").asText()).isEqualTo(SHOP_REFERENCE);
         // The secret that signed it is stored only encrypted, under the active key, and no response shows it.
         var stored = jdbc.queryForMap("SELECT secret_key, secret_key_id, secret_ciphertext FROM webhook_endpoints "
                 + "WHERE endpoint_id = ?::uuid", created.at("/endpoint/endpointId").asText());
@@ -227,6 +229,9 @@ class WebhookDeliveryFlowIT {
         Received replayed = received.getLast();
         assertThat(replayed.header(WebhookHeaders.EVENT_ID)).isEqualTo(received.getFirst().header(WebhookHeaders.EVENT_ID));
         assertThat(replayed.header(WebhookHeaders.DELIVERY_ID)).isNotEqualTo(received.getFirst().header(WebhookHeaders.DELIVERY_ID));
+        // Every retry and the replay rebuild the body from the stored rows: the same bytes, the same reference.
+        assertThat(received).extracting(r -> new String(r.body())).containsOnly(new String(received.getFirst().body()));
+        assertThat(json.readTree(replayed.body()).at("/data/merchantOrderReference").asText()).isEqualTo(SHOP_REFERENCE);
         assertThat(ok(post("/api/v1/webhooks/deliveries/failed/replay"), merchant)).isNotNull();
         // Outbound failures live in webhook_deliveries only; the legacy dead-letter table is never written.
         assertThat(legacyRecords()).isZero();
@@ -367,6 +372,9 @@ class WebhookDeliveryFlowIT {
                 .content(json.writeValueAsString(Map.of("targetUrl", url, "subscribedEvents", events)));
     }
 
+    /** The reference every shop order in this test is created with (all special characters the order service allows). */
+    private static final String SHOP_REFERENCE = "A-1._:/#z";
+
     /** An order known to the service, owned by {@code owner} (or by no shop). */
     private UUID order(UUID owner) {
         UUID order = UUID.randomUUID();
@@ -382,6 +390,7 @@ class WebhookDeliveryFlowIT {
                 .put("trackingNumber", "SD-7K2P-Q9XM").put("timestamp", Instant.now().toString());
         if (owner != null) {
             event.put("merchantId", owner.toString());
+            event.put("externalRef", SHOP_REFERENCE);
         }
         rabbitTemplate.convertAndSend(RabbitMQConfig.EVENTS_EXCHANGE, "order.created", event);
     }

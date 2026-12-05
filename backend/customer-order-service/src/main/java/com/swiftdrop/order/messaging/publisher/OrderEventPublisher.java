@@ -44,7 +44,8 @@ public class OrderEventPublisher {
                 order.getLengthCm(),
                 order.getWidthCm(),
                 order.getHeightCm(),
-                order.getActualWeightKg()
+                order.getActualWeightKg(),
+                order.getExternalRef()
         );
 
         log.info("Publishing OrderCreatedEvent for orderId={}, trackingNumber={}, correlationId={}",

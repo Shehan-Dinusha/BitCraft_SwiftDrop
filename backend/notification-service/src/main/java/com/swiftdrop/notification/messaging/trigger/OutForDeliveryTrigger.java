@@ -12,7 +12,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Triggers an EMAIL notification when a parcel is out for final delivery.
+ * Tells the sender their parcel is out for delivery: in the app and on their devices, no email (the
+ * recipient is the one who has to be in, and they are emailed).
  * Template: {@code PARCEL_OUT_FOR_DELIVERY}
  */
 @Slf4j
@@ -48,6 +49,6 @@ public class OutForDeliveryTrigger implements NotificationTrigger {
         }
         params.put("status", "OUT_FOR_DELIVERY");
 
-        return NotificationTrigger.email(recipientIdOpt.get(), "PARCEL_OUT_FOR_DELIVERY", params, trackingNumber);
+        return NotificationTrigger.inApp(recipientIdOpt.get(), "PARCEL_OUT_FOR_DELIVERY", params, trackingNumber);
     }
 }

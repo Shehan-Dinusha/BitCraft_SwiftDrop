@@ -70,7 +70,12 @@ public record OrderCreatedEvent(
         BigDecimal heightCm,
 
         @JsonProperty("actualWeightKg")
-        BigDecimal actualWeightKg
+        BigDecimal actualWeightKg,
+
+        // The merchant's own order reference, exactly as sent to POST /internal/v1/orders: unique per merchant, at most
+        // 128 characters from [A-Za-z0-9._:/#-]. Null for customer orders and in events published before it was added.
+        @JsonProperty("externalRef")
+        String externalRef
 
 ) {
     public OrderCreatedEvent {
@@ -78,5 +83,16 @@ public record OrderCreatedEvent(
         if (correlationId == null) correlationId = UUID.randomUUID();
         if (currency == null) currency = "LKR";
         if (timestamp == null) timestamp = Instant.now();
+    }
+
+    /** An event without a merchant reference: a customer order, or a caller written before {@code externalRef}. */
+    public OrderCreatedEvent(UUID eventId, UUID correlationId, UUID orderId, String trackingNumber, UUID customerId,
+                             UUID merchantId, SriLankanDistrict pickupDistrict, SriLankanDistrict deliveryDistrict,
+                             OrderSpeed speed, BigDecimal declaredValue, BigDecimal estimatedPrice, String currency,
+                             Instant timestamp, BigDecimal lengthCm, BigDecimal widthCm, BigDecimal heightCm,
+                             BigDecimal actualWeightKg) {
+        this(eventId, correlationId, orderId, trackingNumber, customerId, merchantId, pickupDistrict, deliveryDistrict,
+                speed, declaredValue, estimatedPrice, currency, timestamp, lengthCm, widthCm, heightCm, actualWeightKg,
+                null);
     }
 }

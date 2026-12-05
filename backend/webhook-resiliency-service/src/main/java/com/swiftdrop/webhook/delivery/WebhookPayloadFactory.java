@@ -23,8 +23,9 @@ import java.time.temporal.ChronoUnit;
  * <p>Sources: {@code id} = inbox event id; {@code type} = canonical event type; {@code occurredAt} = the source
  * event's timestamp, truncated to microseconds (the precision PostgreSQL stores); {@code trackingNumber} = the order
  * ownership projection, never the status event (delivery-execution invents its own); {@code merchantOrderReference}
- * = always null until Step 18. Status and enum values are read by deserialising the stored payload into the shared
- * contract, so only valid contract values can appear.</p>
+ * = the order ownership projection too (Step 18), for both event types, written as {@code null} when the order has
+ * none, never read from the stored event. Status and enum values are read by deserialising the stored payload into
+ * the shared contract, so only valid contract values can appear.</p>
  *
  * <p>Deliberately excluded: customer id, correlation id, internal sub-status, districts, merchant id, database ids,
  * and every monetary/pricing field ({@code declaredValue}, {@code estimatedPrice},
@@ -70,7 +71,8 @@ public class WebhookPayloadFactory {
 
     private OrderCreatedWebhookData orderCreated(PayloadSource source) {
         OrderCreatedEvent event = read(source, OrderCreatedEvent.class);
-        return new OrderCreatedWebhookData(event.orderId(), null, source.trackingNumber(), event.speed());
+        return new OrderCreatedWebhookData(event.orderId(), source.merchantOrderReference(), source.trackingNumber(),
+                event.speed());
     }
 
     private ParcelStatusChangedWebhookData parcelStatusChanged(PayloadSource source) {
@@ -78,8 +80,8 @@ public class WebhookPayloadFactory {
         if (event.newPublicStatus() == null) {
             throw new IllegalArgumentException("Stored status event " + source.eventId() + " has no new status");
         }
-        return new ParcelStatusChangedWebhookData(event.orderId(), null, source.trackingNumber(),
-                event.newPublicStatus(), event.previousPublicStatus(), event.failureReason());
+        return new ParcelStatusChangedWebhookData(event.orderId(), source.merchantOrderReference(),
+                source.trackingNumber(), event.newPublicStatus(), event.previousPublicStatus(), event.failureReason());
     }
 
     private <T> T read(PayloadSource source, Class<T> contract) {

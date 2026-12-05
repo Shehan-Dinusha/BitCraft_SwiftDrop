@@ -48,11 +48,11 @@ class RecipientUpdatesTriggerTest {
     @Test
     @DisplayName("Every recipient email carries this parcel's stop token; once stopped, nothing more is sent")
     void stopLink() {
-        assertThat(trigger.build(status("CREATED", "PICKED_UP", null)).getFirst().templateParams())
+        assertThat(trigger.build(status("IN_TRANSIT", "OUT_FOR_DELIVERY", null)).getFirst().templateParams())
                 .containsEntry("stopToken", TOKEN);
 
         when(stops.isStopped(orderId)).thenReturn(true);
-        assertThat(trigger.build(status("IN_TRANSIT", "OUT_FOR_DELIVERY", null))).isEmpty();
+        assertThat(trigger.build(status("OUT_FOR_DELIVERY", "DELIVERED", null))).isEmpty();
     }
 
     private EventEnvelope envelope(String routingKey, String json) {
@@ -94,8 +94,6 @@ class RecipientUpdatesTriggerTest {
     @Test
     @DisplayName("Each change of public status the recipient cares about has its own email")
     void statusChangesMapToTemplates() {
-        assertThat(trigger.build(status("CREATED", "PICKED_UP", null)))
-                .extracting(DispatchNotificationRequest::templateCode).containsExactly(RecipientUpdatesTrigger.PICKED_UP);
         assertThat(trigger.build(status("IN_TRANSIT", "OUT_FOR_DELIVERY", null)))
                 .extracting(DispatchNotificationRequest::templateCode).containsExactly(RecipientUpdatesTrigger.OUT_FOR_DELIVERY);
         assertThat(trigger.build(status("OUT_FOR_DELIVERY", "DELIVERED", null)))
@@ -105,8 +103,9 @@ class RecipientUpdatesTriggerTest {
     }
 
     @Test
-    @DisplayName("Hub steps, repeats and the sender's own steps send the recipient nothing")
+    @DisplayName("The pickup, hub steps, repeats and the sender's own steps send the recipient nothing")
     void quietSteps() {
+        assertThat(trigger.matches(status("PICKUP_ASSIGNED", "PICKED_UP", null))).isFalse();
         assertThat(trigger.matches(status("PICKED_UP", "IN_TRANSIT", null))).isFalse();
         assertThat(trigger.matches(status("OUT_FOR_DELIVERY", "OUT_FOR_DELIVERY", null))).isFalse();
         assertThat(trigger.matches(status("CREATED", "PICKUP_ASSIGNED", null))).isFalse();

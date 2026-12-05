@@ -31,6 +31,25 @@ public interface InAppNotificationRepository extends JpaRepository<InAppNotifica
             + "AND (n.userId = :userId OR n.audience IN :audiences)")
     long countUnreadInInbox(@Param("userId") UUID userId, @Param("audiences") Collection<String> audiences);
 
+    /**
+     * Writes a grouped team row, or adds one to the entry with the same audience and key: its count goes up,
+     * its body becomes {@code groupedBody} with {@code {count}} filled in, and it is unread again. One statement,
+     * so two events of the same visit handled at once still make one entry.
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Query(value = "INSERT INTO in_app_notifications (audience, notification_type, title, body, tracking_number, read, "
+            + "created_at, group_key, group_count) "
+            + "VALUES (:audience, :type, :title, :body, :trackingNumber, false, now(), :groupKey, 1) "
+            + "ON CONFLICT (audience, group_key) WHERE group_key IS NOT NULL DO UPDATE SET "
+            + "group_count = in_app_notifications.group_count + 1, "
+            + "body = replace(:groupedBody, '{count}', CAST(in_app_notifications.group_count + 1 AS TEXT)), "
+            + "read = false", nativeQuery = true)
+    int upsertGroupedTeamRow(@Param("audience") String audience, @Param("type") String type, @Param("title") String title,
+                             @Param("body") String body, @Param("trackingNumber") String trackingNumber,
+                             @Param("groupKey") String groupKey, @Param("groupedBody") String groupedBody);
+
+    Optional<InAppNotification> findByAudienceAndGroupKey(String audience, String groupKey);
+
     @Modifying
     @Query("UPDATE InAppNotification n SET n.read = true WHERE n.read = false "
             + "AND (n.userId = :userId OR n.audience IN :audiences)")

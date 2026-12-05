@@ -50,7 +50,10 @@ export interface NotificationTypeMeta {
   Icon: LucideIcon;
   /** Delivery status whose SwiftDrop status colours tint the icon. */
   status: PublicOrderStatus;
-  /** Whether this type is also emailed (team and operations alerts are in-app only). */
+  /**
+   * Whether this type is also emailed. Team and operations alerts, and routine steps (picked up, out for
+   * delivery, each parcel assigned to a courier), are in the app and on devices only.
+   */
   emailed: boolean;
 }
 
@@ -74,14 +77,14 @@ export const NOTIFICATION_TYPES: Record<NotificationType, NotificationTypeMeta> 
     description: 'When a courier collects your parcel',
     Icon: PackageOpen,
     status: 'PICKED_UP',
-    emailed: true
+    emailed: false
   },
   PARCEL_OUT_FOR_DELIVERY: {
     label: 'Out for delivery',
     description: 'When your parcel is on the way to the recipient',
     Icon: Truck,
     status: 'OUT_FOR_DELIVERY',
-    emailed: true
+    emailed: false
   },
   PARCEL_DELIVERED: {
     label: 'Delivered',
@@ -116,11 +119,11 @@ export const NOTIFICATION_TYPES: Record<NotificationType, NotificationTypeMeta> 
     description: 'When a parcel is assigned to you',
     Icon: PackagePlus,
     status: 'PICKUP_ASSIGNED',
-    emailed: true
+    emailed: false
   },
   MERCHANT_COURIER_ASSIGNED: {
     label: 'Courier assigned',
-    description: 'When a courier is on the way to collect one of your parcels',
+    description: 'When a courier is on the way to collect your parcels (one entry per visit)',
     Icon: UserCheck,
     status: 'PICKUP_ASSIGNED',
     emailed: false
