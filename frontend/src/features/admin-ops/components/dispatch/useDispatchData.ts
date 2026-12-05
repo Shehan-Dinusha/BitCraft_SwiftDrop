@@ -1,5 +1,6 @@
 import { useCallback } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { deliveryApi } from '@/services/api/deliveryApi';
 import { dispatchApi } from '@/services/api/dispatchApi';
 import { mergeActiveAssignments } from './dispatchQueues';
 
@@ -8,8 +9,11 @@ const REFRESH_MS = 10_000;
 const PAGE_SIZE = 100;
 const ROOT = 'dispatch-console';
 
-/** The dispatch lists of the dispatcher's own district (the server decides the district). */
-export function useDispatchData(viewer: string | undefined) {
+/**
+ * The dispatch lists of the dispatcher's own district (the server decides the district). `finishedDay`
+ * (yyyy-MM-dd) picks the day of the Delivered tab; without it that list is not loaded.
+ */
+export function useDispatchData(viewer: string | undefined, finishedDay?: string) {
   const client = useQueryClient();
   const options = { refetchInterval: REFRESH_MS, retry: 1 };
   const key = (list: string) => [ROOT, list, viewer];
@@ -59,6 +63,13 @@ export function useDispatchData(viewer: string | undefined) {
     ...options
   });
 
+  const finished = useQuery({
+    queryKey: [...key('finished'), finishedDay],
+    queryFn: () => deliveryApi.getFinishedDeliveries(finishedDay!),
+    enabled: Boolean(finishedDay),
+    ...options
+  });
+
   const refresh = useCallback(() => client.invalidateQueries({ queryKey: [ROOT] }), [client]);
-  return { unassigned, assigned, ready, sent, incoming, returns, couriers, refresh };
+  return { unassigned, assigned, ready, sent, incoming, returns, couriers, finished, refresh };
 }

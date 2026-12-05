@@ -48,6 +48,35 @@ paths:
         "400":
           description: Malformed date, or a day outside the last 7 days
 
+  /api/v1/deliveries/finished:
+    get:
+      tags:
+        - DeliveryExecution
+      summary: Parcels of the dispatcher's district delivered or returned on a day
+      description: Dispatchers only. Parcels picked up in or bound for the caller's district that were delivered, or returned to the sender, on the day (Sri Lanka time), newest first. Any past day; defaults to today.
+      operationId: getFinishedDeliveries
+      parameters:
+        - name: date
+          in: query
+          required: false
+          description: Day to list, as yyyy-MM-dd, today or earlier. Defaults to today.
+          schema:
+            type: string
+            format: date
+      responses:
+        "200":
+          description: Finished deliveries retrieved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponseListDeliverySessionResponse"
+        "400":
+          description: Malformed date, or a day in the future
+        "401":
+          description: Missing or invalid gateway identity headers
+        "403":
+          description: The caller is not a dispatcher with a district
+
   /api/v1/deliveries/{deliveryId}:
     get:
       tags:

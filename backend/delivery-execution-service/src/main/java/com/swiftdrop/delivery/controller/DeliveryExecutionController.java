@@ -56,6 +56,20 @@ public class DeliveryExecutionController {
         return ApiResponse.success(response, "Courier deliveries retrieved");
     }
 
+    @GetMapping("/finished")
+    @Operation(summary = "Parcels of the dispatcher's district delivered or returned on a day",
+            description = "Dispatchers only. Parcels picked up in or bound for the caller's district that were delivered, "
+                    + "or returned to the sender, on the day (Sri Lanka time), newest first. Any past day; defaults to today.")
+    public ApiResponse<List<DeliverySessionResponse>> getFinishedDeliveries(
+            @RequestParam(required = false) String date,
+            HttpServletRequest request) {
+        CallerContext caller = resolveCaller(request);
+        if (caller == null) {
+            throw new UnauthenticatedCallerException("Caller context is required");
+        }
+        return ApiResponse.success(deliveryService.getFinishedInDistrict(caller, date), "Finished deliveries retrieved");
+    }
+
     @GetMapping("/{deliveryId}")
     @Operation(summary = "Get delivery session by UUID")
     public ApiResponse<DeliverySessionResponse> getDeliveryById(
