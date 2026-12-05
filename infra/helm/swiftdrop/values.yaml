@@ -340,6 +340,8 @@ services:
     config:
       # The cash ledger: a courier hands over their cash before ending a shift.
       DELIVERY_SERVICE_URL: "http://delivery-execution-service.{{ .Values.namespaces.apps }}.svc.cluster.local:8080"
+      # A shop's name for the dispatcher before the shop presses Ready.
+      MERCHANT_SERVICE_URL: "http://merchant-b2b-service.{{ .Values.namespaces.apps }}.svc.cluster.local:8080"
 
   delivery-execution-service:
     enabled: true

@@ -2,11 +2,13 @@ package com.swiftdrop.dispatch.service;
 
 import com.swiftdrop.contracts.enums.OrderSpeed;
 import com.swiftdrop.contracts.events.order.OrderCreatedEvent;
+import com.swiftdrop.dispatch.client.MerchantNameClient;
 import com.swiftdrop.dispatch.domain.entity.DispatchAssignment;
 import com.swiftdrop.dispatch.domain.enums.AssignmentStatus;
 import com.swiftdrop.dispatch.domain.repository.DispatchAssignmentRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,9 +29,16 @@ public class CourierMatchingEngine {
     private static final Logger log = LoggerFactory.getLogger(CourierMatchingEngine.class);
 
     private final DispatchAssignmentRepository assignmentRepository;
+    private final MerchantNameClient merchantNames;
 
     public CourierMatchingEngine(DispatchAssignmentRepository assignmentRepository) {
+        this(assignmentRepository, null);
+    }
+
+    @Autowired
+    public CourierMatchingEngine(DispatchAssignmentRepository assignmentRepository, MerchantNameClient merchantNames) {
         this.assignmentRepository = assignmentRepository;
+        this.merchantNames = merchantNames;
     }
 
     /**
@@ -64,8 +73,31 @@ public class CourierMatchingEngine {
         // From dev (#75): kept so every later dispatcher (re)assignment can tell
         // delivery-execution which customer to notify.
         assignment.setCustomerId(event.customerId());
+        if (assignment.isMerchantOrder()) {
+            assignment.setMerchantName(shopName(event.merchantId()));
+        }
 
         return assignmentRepository.save(assignment);
+    }
+
+    /**
+     * The shop's name, so the dispatcher sees it from booking on (it was set only when the shop pressed Ready):
+     * from the shop's other parcels, or else asked once from the merchant service, which also names the shop's
+     * earlier unnamed parcels. Null when neither knows; Ready still sets it.
+     */
+    private String shopName(UUID merchantId) {
+        Optional<String> known = assignmentRepository.findLatestMerchantName(merchantId);
+        if (known.isPresent() || merchantNames == null) {
+            return known.orElse(null);
+        }
+        Optional<String> asked = merchantNames.name(merchantId);
+        asked.ifPresent(name -> {
+            int named = assignmentRepository.nameUnnamedParcels(merchantId, name);
+            if (named > 0) {
+                log.info("Named {} earlier parcels of merchant {}", named, merchantId);
+            }
+        });
+        return asked.orElse(null);
     }
 
     static int pickupMinutes(OrderSpeed speed) {
