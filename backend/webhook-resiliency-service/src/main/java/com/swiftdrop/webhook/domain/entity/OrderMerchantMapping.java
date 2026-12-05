@@ -38,6 +38,13 @@ public class OrderMerchantMapping {
     @Column(name = "tracking_number", length = 64, updatable = false)
     private String trackingNumber;
 
+    /**
+     * The merchant's own order reference ({@code externalRef} of {@code order.created}), exactly as the merchant sent
+     * it. {@code null} for customer orders and for orders created before the event carried it.
+     */
+    @Column(name = "merchant_order_ref", length = 128, updatable = false)
+    private String merchantOrderRef;
+
     @Column(name = "source_event_id", nullable = false, updatable = false)
     private UUID sourceEventId;
 

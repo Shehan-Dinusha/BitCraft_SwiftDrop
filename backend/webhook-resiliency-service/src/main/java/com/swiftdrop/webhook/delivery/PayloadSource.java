@@ -17,9 +17,11 @@ import java.util.UUID;
  * @param occurredAt     {@code inbound_events.occurred_at}: the source event's timestamp
  * @param storedPayload  {@code inbound_events.payload}: the internal contract as stored by ingestion
  * @param trackingNumber {@code order_merchant_map.tracking_number}: the only tracking-number source
+ * @param merchantOrderReference {@code order_merchant_map.merchant_order_ref}: the only merchant-reference source;
+ *                       {@code null} when the order has none (never replaced by another identifier)
  */
 public record PayloadSource(UUID eventId, String eventType, Instant occurredAt, JsonNode storedPayload,
-                            String trackingNumber) {
+                            String trackingNumber, String merchantOrderReference) {
 
     public PayloadSource {
         Objects.requireNonNull(eventId, "eventId");
@@ -43,6 +45,6 @@ public record PayloadSource(UUID eventId, String eventType, Instant occurredAt, 
             throw new IllegalArgumentException("Event is not resolved to the mapping's merchant");
         }
         return new PayloadSource(event.getEventId(), event.getEventType(), event.getOccurredAt(), event.getPayload(),
-                mapping.getTrackingNumber());
+                mapping.getTrackingNumber(), mapping.getMerchantOrderRef());
     }
 }

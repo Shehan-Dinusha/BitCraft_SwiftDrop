@@ -21,8 +21,8 @@ public record OrderCreatedWebhookData(
         @Schema(description = "SwiftDrop order id")
         UUID orderId,
 
-        @Schema(description = "The merchant's own order reference. Always null in v1 until the order event carries it.",
-                nullable = true)
+        @Schema(description = "The merchant's own order reference (externalRef), exactly as sent; null for orders "
+                + "without one", nullable = true)
         String merchantOrderReference,
 
         @Schema(description = "Tracking number assigned when the order was created", nullable = true)

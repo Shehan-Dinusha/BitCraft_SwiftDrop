@@ -440,6 +440,20 @@ and a body like:
 No `customerId`, districts, internal sub-status, correlation id or money fields ever appear. The tracking number
 comes from the order's `order.created`, not from the status event.
 
+`merchantOrderReference` (Step 18) is the `externalRef` of the order's `order.created`, stored with the order's owner
+and sent in both `order.created` and every `parcel.status.changed` of that order. It is `null` above because
+`New-OrderCreated` sends no `externalRef`. To see one, publish the order this way instead of the
+`order.created` line in 3.1:
+
+```powershell
+$Created = New-OrderCreated $Order $Tracking $TestMerchant $TestMerchant
+$Created.externalRef = 'SHOP-001'
+Publish-SwiftDropEvent 'order.created' $Created
+```
+
+Every body for that order then has `"merchantOrderReference":"SHOP-001"`. The first `order.created` of an order
+decides it: publishing another one for the same order (with another or no `externalRef`) does not change it.
+
 ### 3.3 Ownership (PR #203) and tenant isolation
 
 | Publish `order.created` with | Expected outcome |
@@ -611,7 +625,8 @@ function New-B2bOrder($Ref) {
     parcel   = @{ actualWeightKg = 1.2; lengthCm = 25; widthCm = 20; heightCm = 10; prohibitedItemsDeclared = $true; itemDescription = 'Books' }
     speed    = 'STANDARD' } $null @{ 'X-API-Key' = $ApiKey }
 }
-$O = New-B2bOrder ('LT-' + (Get-Random -Minimum 10000 -Maximum 99999))   # → order.created + CREATED webhooks
+$Ref = 'LT-' + (Get-Random -Minimum 10000 -Maximum 99999)   # unique: the same externalRef again returns the first order and sends nothing
+$O = New-B2bOrder $Ref                                        # → order.created + CREATED webhooks
 $O.orderId; $O.trackingNumber
 
 Invoke-Sd POST '/api/v1/b2b/pickups/ready' $null $null @{ 'X-API-Key' = $ApiKey }        # the shop has packed it
@@ -625,6 +640,10 @@ $D = (Invoke-Sd GET "/api/v1/deliveries/order/$($O.orderId)" $null $Courier.acce
 ```
 
 `/collect` needs `deliveryIds` to be an array even for one parcel (hence `@(...)`), and the exact fee total.
+
+Merchant order reference (Step 18): the `order.created` body and the `CREATED` `parcel.status.changed` body both have
+`"merchantOrderReference"` equal to `$Ref`, exactly as sent, and so does every later status webhook of this order
+(`PICKUP_ASSIGNED`, `PICKED_UP`, B.6, B.7). Replaying one from **Failed events** sends the same value.
 
 ### B.6 Hub, out for delivery, delivered
 
@@ -683,7 +702,9 @@ Invoke-Sd POST "/api/v1/orders/$($O.orderId)/cancel" @{ reason = 'Shop cancelled
 
 1. The receiver got one request per ✅ row of table 1.3 that you performed,
    none for the `NO_CHANGE` rows, and all signatures verify against `$Ep.signingSecret`.
-2. `trackingNumber` in every body equals `$O.trackingNumber`; `merchantOrderReference` is `null` (Step 18 is blocked).
+2. `trackingNumber` in every body equals `$O.trackingNumber`; `merchantOrderReference` in every body equals `$Ref`.
+   `null` is correct only for orders whose `order.created` had no `externalRef`: Method A events without one, and
+   orders the webhook service recorded before Step 18 (no backfill). Customer bookings never reach the shop (item 5).
 3. SQL from 2.4 with `$O.orderId`: every webhook row is `SUCCEEDED`; inbox rows have `processing_status = RESOLVED`
    and `merchant_id = $MerchantId`.
 4. The console (as `shop.owner`) → Webhooks → **Delivery history** lists one `Delivered` row per webhook, and its

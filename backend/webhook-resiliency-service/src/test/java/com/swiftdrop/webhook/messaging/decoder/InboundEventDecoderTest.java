@@ -101,6 +101,78 @@ class InboundEventDecoderTest {
         assertThat(event.claimedMerchantId()).isNull();
     }
 
+    // --- Merchant order reference (Step 18) ------------------------------------------------------------------------
+
+    /** Every special character the order service allows. */
+    private static final String REFERENCE = "A-1._:/#z";
+
+    @Test
+    void merchantOrderKeepsItsReferenceExactly() {
+        UUID merchantId = UUID.randomUUID();
+        ObjectNode tree = orderCreated(merchantId);
+        tree.put("externalRef", REFERENCE);
+        DecodedInboundEvent event = decoder.decode(message("order.created", tree.toString()));
+        assertThat(event.claimedMerchantId()).isEqualTo(merchantId);
+        assertThat(event.merchantOrderReference()).isEqualTo(REFERENCE);
+
+        String longest = REFERENCE.repeat(14) + "xy";
+        assertThat(longest).hasSize(128);
+        tree.put("externalRef", longest);
+        assertThat(decoder.decode(message("order.created", tree.toString())).merchantOrderReference()).isEqualTo(longest);
+    }
+
+    @Test
+    void orderCreatedWithoutAReferenceIsStillAcceptedWithNone() {
+        UUID merchantId = UUID.randomUUID();
+        // Published before the field existed.
+        DecodedInboundEvent older = decoder.decode(message("order.created", orderCreated(merchantId).toString()));
+        assertThat(older.claimedMerchantId()).isEqualTo(merchantId);
+        assertThat(older.merchantOrderReference()).isNull();
+
+        ObjectNode explicitNull = orderCreated(merchantId);
+        explicitNull.putNull("externalRef");
+        assertThat(decoder.decode(message("order.created", explicitNull.toString())).merchantOrderReference()).isNull();
+    }
+
+    @Test
+    void customerOrderKeepsNoReference() {
+        ObjectNode tree = orderCreated(null);
+        tree.put("externalRef", REFERENCE);
+        DecodedInboundEvent event = decoder.decode(message("order.created", tree.toString()));
+        assertThat(event.claimedMerchantId()).isNull();
+        assertThat(event.merchantOrderReference()).isNull();
+    }
+
+    @Test
+    void customerOrderThatNamesAShopKeepsNoReference() {
+        ObjectNode tree = orderCreated(null);
+        tree.put("merchantId", UUID.randomUUID().toString());
+        tree.put("externalRef", REFERENCE);
+        DecodedInboundEvent event = decoder.decode(message("order.created", tree.toString()));
+        assertThat(event.claimedMerchantId()).isNull();
+        assertThat(event.merchantOrderReference()).isNull();
+    }
+
+    @Test
+    void tooLongReferenceIsDroppedWithoutRejectingTheOrder() {
+        UUID merchantId = UUID.randomUUID();
+        ObjectNode tree = orderCreated(merchantId);
+        tree.put("externalRef", REFERENCE.repeat(14) + "xyz");
+        DecodedInboundEvent event = decoder.decode(message("order.created", tree.toString()));
+        assertThat(event.claimedMerchantId()).isEqualTo(merchantId);
+        assertThat(event.trackingNumber()).isEqualTo("SD-COL-20261110-1234");
+        assertThat(event.merchantOrderReference()).isNull();
+    }
+
+    @Test
+    void statusEventNeverHasAReference() {
+        ObjectNode tree = statusEvent();
+        tree.put("externalRef", REFERENCE);
+        assertThat(decoder.decode(message("parcel.status.changed", tree.toString())).merchantOrderReference()).isNull();
+        assertThat(decoder.decode(message("parcel.status.changed", statusEvent().toString())).merchantOrderReference())
+                .isNull();
+    }
+
     @Test
     void acceptsNumericTimestampsWrittenByDefaultSpringAmqpConverters() {
         ObjectNode tree = orderCreated(UUID.randomUUID());
