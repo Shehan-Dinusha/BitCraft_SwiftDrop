@@ -205,6 +205,7 @@ export function SideNav({
                     count={entry.count}
                     active={active}
                     rail={rail}
+                    disabledReason={entry.disabledReason}
                   />
                 )}
               </li>

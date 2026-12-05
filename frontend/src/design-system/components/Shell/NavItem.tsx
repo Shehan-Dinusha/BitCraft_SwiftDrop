@@ -13,6 +13,8 @@ export type NavItemProps<T extends ElementType = 'a'> = {
   rail?: boolean;
   /** Render as another element or router link, e.g. `as={Link}`. */
   as?: T;
+  /** Not usable yet: rendered greyed out as plain text (never a link), with this reason as its tooltip. */
+  disabledReason?: string;
   className?: string;
 } & Omit<ComponentPropsWithoutRef<T>, 'className' | 'children'>;
 
@@ -24,22 +26,27 @@ export function NavItem<T extends ElementType = 'a'>({
   active = false,
   rail = false,
   as,
+  disabledReason,
   className,
   ...props
 }: NavItemProps<T>) {
-  const Component: ElementType = as ?? 'a';
+  const disabled = Boolean(disabledReason);
+  // A disabled item drops the link and its props, so it can't be followed by click, keyboard or middle-click.
+  const Component: ElementType = disabled ? 'span' : as ?? 'a';
   const Icon = navIcons[icon];
 
   return (
     <Component
-      {...props}
-      aria-current={active ? 'page' : undefined}
-      title={rail ? label : undefined}
+      {...(disabled ? { 'aria-disabled': true, role: 'link' } : props)}
+      aria-current={active && !disabled ? 'page' : undefined}
+      title={disabled ? (rail ? `${label}: ${disabledReason}` : disabledReason) : rail ? label : undefined}
       className={cn(
         'flex h-11 items-center gap-3 rounded-lg px-3 transition-colors',
-        active
-          ? 'bg-brand-primary text-brand-on shadow-raised hover:bg-brand-hover'
-          : 'text-primary hover:bg-card hover:shadow-raised',
+        disabled
+          ? 'cursor-not-allowed text-muted'
+          : active
+            ? 'bg-brand-primary text-brand-on shadow-raised hover:bg-brand-hover'
+            : 'text-primary hover:bg-card hover:shadow-raised',
         'focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-border-focus',
         rail && 'justify-center px-0',
         className
@@ -63,6 +70,7 @@ export function NavItem<T extends ElementType = 'a'>({
         )}
       >
         {label}
+        {disabled ? <span className="sr-only">. {disabledReason}</span> : null}
       </span>
       {count !== undefined && !rail ? (
         <span

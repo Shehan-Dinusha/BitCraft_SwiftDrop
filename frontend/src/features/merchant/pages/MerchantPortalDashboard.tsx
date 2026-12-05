@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
+import { MY_APPLICATION_KEY } from '../useMerchantApproval';
 import { useAuthStore } from '@/store/useAuthStore';
 import { SurfaceCard } from '@/design-system/components/SurfaceCard/SurfaceCard';
 import { Button } from '@/design-system/primitives/Button';
@@ -50,6 +52,7 @@ function tokenHasMerchant(token: string | null): boolean {
 export function MerchantPortalDashboard() {
   const user = useAuthStore((s) => s.user);
   const setAuth = useAuthStore((s) => s.setAuth);
+  const queryClient = useQueryClient();
   // undefined while loading; null before the merchant has applied.
   const [application, setApplication] = useState<MerchantApprovalResponse | null | undefined>(undefined);
   // The merchant identity is a separate value from the user id. It comes from the server-side profile
@@ -78,6 +81,8 @@ export function MerchantPortalDashboard() {
         }
         if (cancelled) return;
         setApplication(app);
+        // The sidebar reads the same status: a merchant approved since it loaded gets their pages back.
+        queryClient.setQueryData(MY_APPLICATION_KEY, app);
         setMerchantId(me.merchantId ?? null);
       })
       .catch((err: unknown) => {
@@ -89,7 +94,7 @@ export function MerchantPortalDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [setAuth]);
+  }, [setAuth, queryClient]);
 
   const fetchMerchantData = useCallback(async () => {
     if (!merchantId) {
