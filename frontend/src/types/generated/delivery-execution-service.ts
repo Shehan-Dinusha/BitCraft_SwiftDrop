@@ -30,7 +30,7 @@ export interface paths {
         };
         /**
          * List deliveries assigned to the authenticated courier
-         * @description Returns today's deliveries and every unfinished one (or those for the given date) assigned to the logged-in courier, ordered by assignment time.
+         * @description Returns today's deliveries and every unfinished one (or those for the given date) assigned to the logged-in courier, ordered by assignment time. A courier sees the last 7 days (Sri Lanka time) only.
          */
         get: operations["getMyDeliveries"];
         put?: never;
@@ -156,11 +156,34 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get proof-of-delivery status for a delivery */
+        /**
+         * Get proof-of-delivery status for a delivery
+         * @description The latest proof. A courier sees it for 7 days; a dispatcher of the delivery's district always.
+         */
         get: operations["getProofOfDelivery"];
         put?: never;
         /** Upload proof-of-delivery evidence */
         post: operations["uploadProofOfDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/deliveries/{deliveryId}/proof-of-delivery/photo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the proof-of-delivery photo
+         * @description Streams the latest proof's photo from private storage, with Cache-Control private, no-cache. Allowed for the courier on the delivery within 7 days, and for a dispatcher of its district.
+         */
+        get: operations["getProofOfDeliveryPhoto"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -522,6 +545,12 @@ export interface components {
             /** Format: uuid */
             deliveryId?: string;
             verified?: boolean;
+            /** @description Who received the parcel (or took it back, for a return) */
+            recipientName?: string;
+            /** @description The courier's optional note */
+            note?: string;
+            /** @description Whether a photo was saved; fetch it from /proof-of-delivery/photo */
+            hasPhoto?: boolean;
             /** Format: date-time */
             createdAt?: string;
             /** Format: date-time */
@@ -991,7 +1020,7 @@ export interface operations {
     getMyDeliveries: {
         parameters: {
             query?: {
-                /** @description Day to list, as yyyy-MM-dd. Defaults to today. */
+                /** @description Day to list, as yyyy-MM-dd, from 6 days ago to today. Defaults to today. */
                 date?: string;
             };
             header?: never;
@@ -1008,6 +1037,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponseListDeliverySessionResponse"];
                 };
+            };
+            /** @description Malformed date, or a day outside the last 7 days */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
@@ -1232,6 +1268,13 @@ export interface operations {
                     "application/json": components["schemas"]["ApiResponseProofOfDeliveryResponse"];
                 };
             };
+            /** @description Not the courier on this delivery, the proof is older than 7 days for a courier, or another district */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
         };
     };
     uploadProofOfDelivery: {
@@ -1257,6 +1300,50 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApiResponseProofOfDeliveryResponse"];
                 };
+            };
+        };
+    };
+    getProofOfDeliveryPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deliveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The photo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                    "image/png": string;
+                };
+            };
+            /** @description Not signed in */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Not the courier on this delivery, the proof is older than 7 days for a courier, or another district */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No photo was saved, or it is no longer available */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

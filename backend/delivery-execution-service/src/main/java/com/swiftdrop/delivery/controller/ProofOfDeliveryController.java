@@ -7,12 +7,16 @@ import com.swiftdrop.delivery.dto.ProofOfDeliveryResponse;
 import com.swiftdrop.delivery.dto.ProofOfDeliveryUploadRequest;
 import com.swiftdrop.delivery.service.DeliveryExecutionService;
 import com.swiftdrop.delivery.service.ProofOfDeliveryStorageService;
+import com.swiftdrop.contracts.security.UnauthenticatedCallerException;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -87,7 +91,9 @@ public class ProofOfDeliveryController {
     }
 
     @GetMapping("/{deliveryId}/proof-of-delivery")
-    @Operation(summary = "Get proof-of-delivery status for a delivery")
+    @Operation(summary = "Get proof-of-delivery status for a delivery",
+               description = "The latest proof: who received the parcel, the note, whether a photo exists and when. "
+                       + "A courier sees it for 7 days; a dispatcher of the delivery's district always.")
     public ApiResponse<ProofOfDeliveryResponse> get(
             @PathVariable UUID deliveryId,
             HttpServletRequest request) {
@@ -95,8 +101,31 @@ public class ProofOfDeliveryController {
         if (caller != null && deliveryService != null) {
             deliveryService.assertCanAccess(deliveryId, caller);
         }
-        ProofOfDeliveryResponse response = storageService.getByDeliveryId(deliveryId);
+        ProofOfDeliveryResponse response = storageService.getByDeliveryId(deliveryId, caller);
         return ApiResponse.success(response, "Proof-of-delivery retrieved");
+    }
+
+    @GetMapping("/{deliveryId}/proof-of-delivery/photo")
+    @Operation(summary = "Get the proof-of-delivery photo",
+               description = "Streams the latest proof's photo (image/jpeg or image/png) from private storage. "
+                       + "Allowed for the courier on the delivery within 7 days, and for a dispatcher of its district.")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "The photo",
+            content = {@Content(mediaType = MediaType.IMAGE_JPEG_VALUE), @Content(mediaType = MediaType.IMAGE_PNG_VALUE)})
+    public ResponseEntity<byte[]> photo(@PathVariable UUID deliveryId, HttpServletRequest request) {
+        CallerContext caller = resolveCaller(request);
+        if (caller == null) {
+            throw new UnauthenticatedCallerException("Caller context is required");
+        }
+        if (deliveryService != null) {
+            deliveryService.assertCanAccess(deliveryId, caller);
+        }
+        ProofOfDeliveryStorageService.PodPhoto photo = storageService.loadPhoto(deliveryId, caller);
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(photo.contentType()))
+                // A customer's door photo: never kept by shared caches, always rechecked.
+                .cacheControl(CacheControl.noCache().cachePrivate())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(photo.bytes());
     }
 
     private CallerContext resolveCaller(HttpServletRequest request) {

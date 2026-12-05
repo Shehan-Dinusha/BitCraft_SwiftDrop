@@ -276,6 +276,33 @@ class DeliveryExecutionServiceTest {
     }
 
     @Test
+    @DisplayName("getMyDeliveries lists a day within the last 7 days")
+    void testGetMyDeliveriesPastDayInWindow() {
+        CallerContext caller = new CallerContext(courierId, UserRole.COURIER, null, SriLankanDistrict.COLOMBO);
+        java.time.LocalDate sixDaysAgo = com.swiftdrop.delivery.security.CourierHistoryWindow.today().minusDays(6);
+        when(deliverySessionRepository.findByCourierIdAndDateRange(eq(courierId), any(), any()))
+                .thenReturn(List.of());
+
+        assertThat(deliveryService.getMyDeliveries(caller, sixDaysAgo.toString())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("getMyDeliveries refuses days older than 7 days, future days and 'all'")
+    void testGetMyDeliveriesOutsideWindow() {
+        CallerContext caller = new CallerContext(courierId, UserRole.COURIER, null, SriLankanDistrict.COLOMBO);
+        java.time.LocalDate today = com.swiftdrop.delivery.security.CourierHistoryWindow.today();
+
+        assertThatThrownBy(() -> deliveryService.getMyDeliveries(caller, today.minusDays(7).toString()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("last 7 days");
+        assertThatThrownBy(() -> deliveryService.getMyDeliveries(caller, today.plusDays(1).toString()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("last 7 days");
+        assertThatThrownBy(() -> deliveryService.getMyDeliveries(caller, "all"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("getMyDeliveries without caller throws UnauthenticatedCallerException")
     void testGetMyDeliveriesNullCaller() {
         assertThatThrownBy(() -> deliveryService.getMyDeliveries((CallerContext) null, "today"))

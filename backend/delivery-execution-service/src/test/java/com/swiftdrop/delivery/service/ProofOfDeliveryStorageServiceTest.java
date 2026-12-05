@@ -12,6 +12,16 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import com.swiftdrop.contracts.enums.SriLankanDistrict;
+import com.swiftdrop.contracts.enums.UserRole;
+import com.swiftdrop.contracts.security.CallerContext;
+import com.swiftdrop.contracts.security.ForbiddenException;
+import com.swiftdrop.delivery.exception.PhotoNotAvailableException;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -114,6 +124,101 @@ class ProofOfDeliveryStorageServiceTest {
             assertThat(java.nio.file.Files.exists(java.nio.file.Paths.get(pod.getPhotoUrl()))).isTrue();
             return true;
         }));
+    }
+
+    private static final CallerContext COURIER =
+            new CallerContext(UUID.randomUUID(), UserRole.COURIER, null, SriLankanDistrict.COLOMBO);
+    private static final CallerContext DISPATCHER =
+            new CallerContext(UUID.randomUUID(), UserRole.DISPATCHER, null, SriLankanDistrict.COLOMBO);
+
+    private ProofOfDelivery podCreated(Instant createdAt, String photoUrl) {
+        ProofOfDelivery pod = new ProofOfDelivery();
+        pod.setDeliveryId(deliveryId);
+        pod.setRecipientName("Umar Ali");
+        pod.setRecipientSignature("Left at the door");
+        pod.setPhotoUrl(photoUrl);
+        pod.setVerified(true);
+        pod.setCreatedAt(createdAt);
+        pod.setVerifiedAt(createdAt);
+        when(repository.findTopByDeliveryIdOrderByCreatedAtDesc(deliveryId)).thenReturn(Optional.of(pod));
+        return pod;
+    }
+
+    @Test
+    @DisplayName("getByDeliveryId: returns who received it, the note and whether a photo exists")
+    void testGetReturnsDetails() {
+        podCreated(Instant.now(), "/tmp/x.jpg");
+
+        ProofOfDeliveryResponse response = storageService.getByDeliveryId(deliveryId, COURIER);
+
+        assertThat(response.recipientName()).isEqualTo("Umar Ali");
+        assertThat(response.note()).isEqualTo("Left at the door");
+        assertThat(response.hasPhoto()).isTrue();
+    }
+
+    @Test
+    @DisplayName("getByDeliveryId: a courier can't see a proof older than 7 days; a dispatcher can")
+    void testCourierWindowOnDetails() {
+        podCreated(Instant.now().minus(Duration.ofDays(8)), "/tmp/x.jpg");
+
+        assertThatThrownBy(() -> storageService.getByDeliveryId(deliveryId, COURIER))
+                .isInstanceOf(ForbiddenException.class)
+                .hasMessageContaining("last 7 days");
+        assertThat(storageService.getByDeliveryId(deliveryId, DISPATCHER)).isNotNull();
+    }
+
+    @Test
+    @DisplayName("loadPhoto: reads back a photo stored in the local folder")
+    void testLoadPhotoFromLocalFolder(@org.junit.jupiter.api.io.TempDir Path tempDir) throws Exception {
+        ProofOfDeliveryStorageService local = new ProofOfDeliveryStorageService(repository, tempDir.toString());
+        Path stored = Files.write(tempDir.resolve(UUID.randomUUID() + ".png"), "png-bytes".getBytes());
+        podCreated(Instant.now(), stored.toString());
+
+        ProofOfDeliveryStorageService.PodPhoto photo = local.loadPhoto(deliveryId, COURIER);
+
+        assertThat(photo.bytes()).isEqualTo("png-bytes".getBytes());
+        assertThat(photo.contentType()).isEqualTo("image/png");
+    }
+
+    @Test
+    @DisplayName("loadPhoto: a courier can't load a photo older than 7 days")
+    void testLoadPhotoCourierWindow(@org.junit.jupiter.api.io.TempDir Path tempDir) throws Exception {
+        ProofOfDeliveryStorageService local = new ProofOfDeliveryStorageService(repository, tempDir.toString());
+        Path stored = Files.write(tempDir.resolve(UUID.randomUUID() + ".jpg"), "jpg".getBytes());
+        podCreated(Instant.now().minus(Duration.ofDays(8)), stored.toString());
+
+        assertThatThrownBy(() -> local.loadPhoto(deliveryId, COURIER)).isInstanceOf(ForbiddenException.class);
+        assertThat(local.loadPhoto(deliveryId, DISPATCHER).bytes()).isEqualTo("jpg".getBytes());
+    }
+
+    @Test
+    @DisplayName("loadPhoto: never reads outside its folder or fetches an outside URL")
+    void testLoadPhotoRefusesOtherLocations(@org.junit.jupiter.api.io.TempDir Path tempDir) throws Exception {
+        Path folder = Files.createDirectory(tempDir.resolve("pod"));
+        ProofOfDeliveryStorageService local = new ProofOfDeliveryStorageService(repository, folder.toString());
+        Path outside = Files.write(tempDir.resolve(UUID.randomUUID() + ".jpg"), "secret".getBytes());
+
+        podCreated(Instant.now(), outside.toString());
+        assertThatThrownBy(() -> local.loadPhoto(deliveryId, DISPATCHER))
+                .isInstanceOf(PhotoNotAvailableException.class);
+
+        podCreated(Instant.now(), "https://storage.swiftdrop.lk/pod/photo1.jpg");
+        assertThatThrownBy(() -> local.loadPhoto(deliveryId, DISPATCHER))
+                .isInstanceOf(PhotoNotAvailableException.class);
+    }
+
+    @Test
+    @DisplayName("loadPhoto: a file lost with a restarted pod, or no proof at all, is 'not available'")
+    void testLoadPhotoMissing(@org.junit.jupiter.api.io.TempDir Path tempDir) {
+        ProofOfDeliveryStorageService local = new ProofOfDeliveryStorageService(repository, tempDir.toString());
+        podCreated(Instant.now(), tempDir.resolve(UUID.randomUUID() + ".jpg").toString());
+        assertThatThrownBy(() -> local.loadPhoto(deliveryId, DISPATCHER))
+                .isInstanceOf(PhotoNotAvailableException.class)
+                .hasMessageContaining("no longer available");
+
+        when(repository.findTopByDeliveryIdOrderByCreatedAtDesc(deliveryId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> local.loadPhoto(deliveryId, DISPATCHER))
+                .isInstanceOf(PhotoNotAvailableException.class);
     }
 
     @Test
