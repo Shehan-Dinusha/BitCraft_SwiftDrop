@@ -37,9 +37,21 @@ public interface NotificationTrigger {
         return List.of();
     }
 
-    /** Builds the single EMAIL request every trigger sends; the consumer also writes the in-app row. */
+    /** Not a delivery channel: the consumer writes the in-app row (and device push) and sends no email. */
+    String IN_APP = "IN_APP";
+
+    /** Builds the single EMAIL request a trigger sends; the consumer also writes the in-app row. */
     static List<DispatchNotificationRequest> email(UUID recipientId, String templateCode,
                                                    Map<String, String> params, String trackingNumber) {
         return List.of(new DispatchNotificationRequest(recipientId, "EMAIL", templateCode, null, params, trackingNumber));
+    }
+
+    /**
+     * The in-app row and device push only, no email: for routine steps that are not worth a message in the
+     * person's mailbox (and against the sending limit), such as each parcel assigned to a courier.
+     */
+    static List<DispatchNotificationRequest> inApp(UUID recipientId, String templateCode,
+                                                   Map<String, String> params, String trackingNumber) {
+        return List.of(new DispatchNotificationRequest(recipientId, IN_APP, templateCode, null, params, trackingNumber));
     }
 }

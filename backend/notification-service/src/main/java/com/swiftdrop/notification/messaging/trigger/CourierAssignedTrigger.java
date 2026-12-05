@@ -15,10 +15,12 @@ import java.util.UUID;
 /**
  * A courier was assigned to a parcel ({@code dispatch.courier.assigned}).
  * <ul>
- *   <li>The courier gets an email and an in-app notification ({@code COURIER_ASSIGNED}).</li>
- *   <li>For merchant orders, the merchant company's team inbox gets "courier assigned".</li>
+ *   <li>The courier gets an in-app notification and a device push ({@code COURIER_ASSIGNED}), no email: they
+ *   work in the app, and one email per parcel and hub step was most of the mail sent.</li>
+ *   <li>For merchant orders, the merchant company's team inbox gets "courier assigned": one entry per courier
+ *   visit, so the parcels the dispatcher sends one courier for in one go (a shop pickup) read "will collect
+ *   8 of your parcels" instead of eight rows.</li>
  * </ul>
- * {@code courierId} is the courier's IAM user id, so the email goes to their account address.
  */
 @Slf4j
 @Component
@@ -47,7 +49,7 @@ public class CourierAssignedTrigger implements NotificationTrigger {
         put(params, "pickupDistrict", DisplayText.title(text(payload, "pickupDistrict")));
         put(params, "deliveryDistrict", DisplayText.title(text(payload, "deliveryDistrict")));
         put(params, "estimatedPickupMinutes", text(payload, "estimatedPickupMinutes"));
-        return NotificationTrigger.email(courierId, TEMPLATE_CODE, params, trackingNumber);
+        return NotificationTrigger.inApp(courierId, TEMPLATE_CODE, params, trackingNumber);
     }
 
     @Override
@@ -63,7 +65,20 @@ public class CourierAssignedTrigger implements NotificationTrigger {
         String who = courier == null ? "A courier" : courier;
         String parcel = trackingNumber == null ? "your parcel" : "parcel " + trackingNumber;
         String body = who + " will collect " + parcel + route(payload) + ". Please have it packed and ready for pickup.";
-        return List.of(new TeamNotification(audience, MERCHANT_TYPE, "Courier assigned", body, trackingNumber));
+        String grouped = who + " will collect " + TeamNotification.COUNT
+                + " of your parcels. Please have them packed and ready for pickup.";
+        return List.of(new TeamNotification(audience, MERCHANT_TYPE, "Courier assigned", body, trackingNumber,
+                visit(envelope, payload), grouped));
+    }
+
+    /**
+     * One dispatcher action assigns all the parcels of a visit and gives their events one correlation id, so the
+     * courier and that id name the visit. Null (a row of its own) when either is missing.
+     */
+    static String visit(EventEnvelope envelope, JsonNode payload) {
+        String courier = text(payload, "courierId");
+        return courier == null || envelope.correlationId() == null
+                ? null : "courier:" + courier + ":" + envelope.correlationId();
     }
 
     static String route(JsonNode payload) {

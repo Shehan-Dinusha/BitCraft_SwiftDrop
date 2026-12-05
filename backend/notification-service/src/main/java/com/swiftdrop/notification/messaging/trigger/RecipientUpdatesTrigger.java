@@ -25,7 +25,8 @@ import java.util.UUID;
  *
  * <ul>
  *   <li>{@code order.created}: a parcel is on its way to you, from whom, and the promised day</li>
- *   <li>picked up, out for delivery (the courier is bringing it today), delivered</li>
+ *   <li>out for delivery (the courier is bringing it today) and delivered; not the pickup, which changes
+ *   nothing for them and was one more email per parcel</li>
  *   <li>a failed attempt or a failed delivery, the return to the sender, and a cancellation</li>
  * </ul>
  *
@@ -39,6 +40,7 @@ import java.util.UUID;
 public class RecipientUpdatesTrigger implements NotificationTrigger {
 
     public static final String CREATED = "RECIPIENT_PARCEL_CREATED";
+    /** No longer sent; the template stays for rows already in the log. */
     public static final String PICKED_UP = "RECIPIENT_PICKED_UP";
     public static final String OUT_FOR_DELIVERY = "RECIPIENT_OUT_FOR_DELIVERY";
     public static final String DELIVERED = "RECIPIENT_DELIVERED";
@@ -47,7 +49,6 @@ public class RecipientUpdatesTrigger implements NotificationTrigger {
     public static final String CANCELLED = "RECIPIENT_CANCELLED";
 
     private static final Map<String, String> BY_STATUS = Map.of(
-            "PICKED_UP", PICKED_UP,
             "OUT_FOR_DELIVERY", OUT_FOR_DELIVERY,
             "DELIVERED", DELIVERED,
             "DELIVERY_ATTEMPTED", FAILED,

@@ -12,6 +12,7 @@ import com.swiftdrop.notification.messaging.trigger.NotificationTrigger;
 import com.swiftdrop.notification.messaging.trigger.TeamNotification;
 import com.swiftdrop.notification.service.InAppNotificationService;
 import com.swiftdrop.notification.service.MerchantDirectory;
+import com.swiftdrop.notification.service.TemplateRendererService;
 import com.swiftdrop.notification.service.push.DevicePushService;
 import com.swiftdrop.notification.service.push.PushMessages;
 import com.swiftdrop.notification.util.InboxAudience;
@@ -26,6 +27,7 @@ import org.springframework.stereotype.Component;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -46,6 +48,7 @@ public class NotificationEventConsumer {
     private final InAppNotificationService inAppNotificationService;
     private final MerchantDirectory merchantDirectory;
     private final DevicePushService devicePushService;
+    private final TemplateRendererService templateRenderer;
 
     public NotificationEventConsumer(
             ObjectMapper objectMapper,
@@ -79,7 +82,6 @@ public class NotificationEventConsumer {
         this(objectMapper, dispatcher, triggers, processedEventRepository, inAppNotificationService, merchantDirectory, null);
     }
 
-    @Autowired
     public NotificationEventConsumer(
             ObjectMapper objectMapper,
             MultiChannelNotificationDispatcher dispatcher,
@@ -89,6 +91,21 @@ public class NotificationEventConsumer {
             MerchantDirectory merchantDirectory,
             DevicePushService devicePushService
     ) {
+        this(objectMapper, dispatcher, triggers, processedEventRepository, inAppNotificationService, merchantDirectory,
+                devicePushService, null);
+    }
+
+    @Autowired
+    public NotificationEventConsumer(
+            ObjectMapper objectMapper,
+            MultiChannelNotificationDispatcher dispatcher,
+            List<NotificationTrigger> triggers,
+            ProcessedEventRepository processedEventRepository,
+            InAppNotificationService inAppNotificationService,
+            MerchantDirectory merchantDirectory,
+            DevicePushService devicePushService,
+            TemplateRendererService templateRenderer
+    ) {
         this.objectMapper = objectMapper;
         this.dispatcher = dispatcher;
         this.triggers = triggers;
@@ -96,6 +113,7 @@ public class NotificationEventConsumer {
         this.inAppNotificationService = inAppNotificationService;
         this.merchantDirectory = merchantDirectory;
         this.devicePushService = devicePushService;
+        this.templateRenderer = templateRenderer;
     }
 
     @RabbitListener(queues = RabbitMQConfig.NOTIFICATION_EVENTS_QUEUE)
@@ -139,7 +157,9 @@ public class NotificationEventConsumer {
                                     request.templateCode(), request.recipientId());
                             continue;
                         }
-                        NotificationDispatchLogResponse dispatchLog = dispatcher.dispatch(request);
+                        // An in-app request is not emailed: its text is rendered here for the inbox row.
+                        NotificationDispatchLogResponse dispatchLog = NotificationTrigger.IN_APP.equals(request.channel())
+                                ? renderInApp(request) : dispatcher.dispatch(request);
                         if (SensitiveTemplates.isSecurity(request.templateCode())) {
                             continue; // security mail (codes, sign-in alerts) is email only, never in the inbox
                         }
@@ -172,8 +192,12 @@ public class NotificationEventConsumer {
                     for (TeamNotification team : trigger.teamNotifications(envelope)) {
                         if (team != null && team.audience() != null && isKnownAudience(team.audience())
                                 && inboxAudiences.add(team.audience())) {
-                            inAppNotificationService.saveTeamNotification(team.audience(), team.notificationType(),
-                                    team.title(), team.body(), team.trackingNumber());
+                            if (team.groupKey() != null) {
+                                inAppNotificationService.saveTeamNotification(team);
+                            } else {
+                                inAppNotificationService.saveTeamNotification(team.audience(), team.notificationType(),
+                                        team.title(), team.body(), team.trackingNumber());
+                            }
                         }
                     }
                 }
@@ -193,6 +217,18 @@ public class NotificationEventConsumer {
                 log.warn("Could not record processed event {}: {}", eventId, e.getMessage());
             }
         }
+    }
+
+    /** The inbox text of an in-app-only request, in the shape the dispatcher returns for an email. */
+    private NotificationDispatchLogResponse renderInApp(DispatchNotificationRequest request) {
+        if (templateRenderer == null) {
+            return null;
+        }
+        TemplateRendererService.RenderedNotification rendered = templateRenderer.renderTemplate(request.templateCode(),
+                request.templateParams() != null ? request.templateParams() : Map.of());
+        return new NotificationDispatchLogResponse(null, request.recipientId(), NotificationTrigger.IN_APP,
+                request.templateCode(), null, rendered.subject(), rendered.body(), "SENT", null, null,
+                request.referenceId(), null);
     }
 
     private boolean isMerchantCompany(UUID id) {

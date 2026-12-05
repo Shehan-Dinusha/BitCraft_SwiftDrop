@@ -25,7 +25,7 @@ class RoleTriggersTest {
     }
 
     @Test
-    @DisplayName("Courier assignment emails the courier and tells the merchant company")
+    @DisplayName("Courier assignment tells the courier in the app (no email) and the merchant company")
     void courierAssigned() {
         UUID courierId = UUID.randomUUID();
         UUID merchantId = UUID.randomUUID();
@@ -39,7 +39,7 @@ class RoleTriggersTest {
         List<DispatchNotificationRequest> requests = trigger.build(env);
         assertThat(requests).singleElement().satisfies(r -> {
             assertThat(r.recipientId()).isEqualTo(courierId);
-            assertThat(r.channel()).isEqualTo("EMAIL");
+            assertThat(r.channel()).isEqualTo(NotificationTrigger.IN_APP);
             assertThat(r.templateCode()).isEqualTo("COURIER_ASSIGNED");
             assertThat(r.templateParams()).containsEntry("pickupDistrict", "Colombo")
                     .containsEntry("deliveryDistrict", "Nuwara Eliya").containsEntry("estimatedPickupMinutes", "18");
@@ -50,6 +50,31 @@ class RoleTriggersTest {
             assertThat(team.notificationType()).isEqualTo("MERCHANT_COURIER_ASSIGNED");
             assertThat(team.body()).contains("Kamal Perera").contains("SD-AAAA-BBBB").contains("Colombo → Nuwara Eliya");
         });
+    }
+
+    @Test
+    @DisplayName("The merchant's parcels of one dispatcher action and courier are one inbox entry")
+    void courierAssignedGroupsTheVisit() {
+        UUID courierId = UUID.randomUUID();
+        UUID merchantId = UUID.randomUUID();
+        UUID visit = UUID.randomUUID();
+        String json = """
+                {"correlationId":"%s","courierId":"%s","courierName":"Dilini Pathirana","trackingNumber":"%s",
+                 "merchantId":"%s","pickupDistrict":"COLOMBO","deliveryDistrict":"GAMPAHA"}
+                """;
+        CourierAssignedTrigger trigger = new CourierAssignedTrigger();
+
+        TeamNotification first = trigger.teamNotifications(envelope("dispatch.courier.assigned",
+                json.formatted(visit, courierId, "SD-AAAA-BBBB", merchantId))).getFirst();
+        TeamNotification second = trigger.teamNotifications(envelope("dispatch.courier.assigned",
+                json.formatted(visit, courierId, "SD-CCCC-DDDD", merchantId))).getFirst();
+        TeamNotification otherVisit = trigger.teamNotifications(envelope("dispatch.courier.assigned",
+                json.formatted(UUID.randomUUID(), courierId, "SD-EEEE-FFFF", merchantId))).getFirst();
+
+        assertThat(first.groupKey()).isNotNull().isEqualTo(second.groupKey()).isNotEqualTo(otherVisit.groupKey());
+        assertThat(first.body()).contains("SD-AAAA-BBBB");
+        assertThat(first.groupedBody()).isEqualTo(
+                "Dilini Pathirana will collect {count} of your parcels. Please have them packed and ready for pickup.");
     }
 
     @Test

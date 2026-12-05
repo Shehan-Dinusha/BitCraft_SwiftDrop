@@ -88,18 +88,17 @@ class DevicePushConsumerTest {
     }
 
     @Test
-    @DisplayName("A failing push never undoes the inbox row or the email, and the event still completes")
+    @DisplayName("A failing push never undoes the inbox row, and the event still completes")
     void pushFailureIsContained() {
         UUID courier = UUID.randomUUID();
         when(devicePushService.hasDevices(courier)).thenReturn(true);
-        // Lenient: the EMAIL dispatch reaches the same method with other arguments.
         lenient().when(dispatcher.dispatch(channel("PUSH"))).thenThrow(new IllegalStateException("push service down"));
 
         assertThatCode(() -> consumer(new CourierAssignedTrigger()).onNotificationEvent(message("dispatch.courier.assigned",
                 "{\"eventId\":\"%s\",\"courierId\":\"%s\",\"trackingNumber\":\"SD-1234-5678\"}".formatted(UUID.randomUUID(), courier))))
                 .doesNotThrowAnyException();
 
-        verify(dispatcher).dispatch(channel("EMAIL"));
+        verify(dispatcher, never()).dispatch(channel("EMAIL"));
         verify(inAppNotificationService).saveNotification(eq(courier), eq("COURIER_ASSIGNED"), any(), any(), any());
         verify(processedEventRepository).save(any());
     }

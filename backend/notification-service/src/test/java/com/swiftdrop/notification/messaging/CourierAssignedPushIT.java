@@ -109,9 +109,11 @@ class CourierAssignedPushIT {
 
         // Stays at exactly one of each while the duplicate is consumed.
         await().during(Duration.ofSeconds(3)).atMost(Duration.ofSeconds(6)).untilAsserted(() -> {
-            assertThat(inAppRepository.findByUserIdOrderByCreatedAtDesc(courierId)).hasSize(1);
+            // The inbox row carries the rendered text; the courier is not emailed (in-app and push only).
+            assertThat(inAppRepository.findByUserIdOrderByCreatedAtDesc(courierId)).singleElement()
+                    .satisfies(row -> assertThat(row.getTitle()).isEqualTo("New delivery job assigned to you"));
             List<NotificationDispatchLog> logs = logRepository.findByRecipientIdOrderByCreatedAtDesc(courierId);
-            assertThat(logs).extracting(NotificationDispatchLog::getChannel).containsExactlyInAnyOrder("EMAIL", "PUSH");
+            assertThat(logs).extracting(NotificationDispatchLog::getChannel).containsExactly("PUSH");
             assertThat(logs).filteredOn(l -> "PUSH".equals(l.getChannel()))
                     .singleElement().satisfies(l -> {
                         assertThat(l.getStatus()).isEqualTo("SENT");
