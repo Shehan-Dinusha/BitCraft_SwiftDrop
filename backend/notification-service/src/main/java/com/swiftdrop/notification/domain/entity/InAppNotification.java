@@ -40,6 +40,15 @@ public class InAppNotification {
     @Column(name = "notification_type", length = 64)
     private String notificationType;
 
+    /** Team rows with the same key are one entry (e.g. one courier visit to a shop); null for a row of its own. */
+    @Column(name = "group_key", length = 100)
+    private String groupKey;
+
+    /** How many events a grouped entry covers; 1 otherwise. */
+    @Column(name = "group_count", nullable = false)
+    @Builder.Default
+    private int groupCount = 1;
+
     @Column(name = "read", nullable = false)
     @Builder.Default
     private boolean read = false;

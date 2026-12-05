@@ -25,11 +25,14 @@ describe('notification types per role', () => {
     expect(new Set(icons).size).toBe(icons.length);
   });
 
-  it('marks team alerts as in-app only', () => {
+  it('marks team alerts and routine steps as in-app only', () => {
     expect(NOTIFICATION_TYPES.DISPATCH_FAILED.emailed).toBe(false);
     expect(NOTIFICATION_TYPES.MERCHANT_DELIVERY_FAILED.emailed).toBe(false);
     expect(NOTIFICATION_TYPES.OPS_DELIVERY_FAILED.emailed).toBe(false);
-    expect(NOTIFICATION_TYPES.COURIER_ASSIGNED.emailed).toBe(true);
+    expect(NOTIFICATION_TYPES.COURIER_ASSIGNED.emailed).toBe(false);
+    expect(NOTIFICATION_TYPES.PARCEL_PICKED_UP.emailed).toBe(false);
+    expect(NOTIFICATION_TYPES.PARCEL_OUT_FOR_DELIVERY.emailed).toBe(false);
+    expect(NOTIFICATION_TYPES.PARCEL_DELIVERED.emailed).toBe(true);
   });
 
   it('has a Notifications page per workspace that does not clash with the admin email console', () => {

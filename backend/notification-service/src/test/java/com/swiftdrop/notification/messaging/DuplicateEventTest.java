@@ -5,7 +5,7 @@ import com.swiftdrop.notification.domain.entity.ProcessedEvent;
 import com.swiftdrop.notification.domain.repository.ProcessedEventRepository;
 import com.swiftdrop.notification.dto.DispatchNotificationRequest;
 import com.swiftdrop.notification.messaging.consumer.NotificationEventConsumer;
-import com.swiftdrop.notification.messaging.trigger.PickedUpTrigger;
+import com.swiftdrop.notification.messaging.trigger.DeliveredTrigger;
 import com.swiftdrop.notification.service.InAppNotificationService;
 import com.swiftdrop.notification.service.MultiChannelNotificationDispatcher;
 import org.junit.jupiter.api.BeforeEach;
@@ -47,7 +47,7 @@ class DuplicateEventTest {
         consumer = new NotificationEventConsumer(
                 objectMapper,
                 dispatcher,
-                List.of(new PickedUpTrigger()),
+                List.of(new DeliveredTrigger()),
                 processedEventRepository,
                 inAppNotificationService
         );
@@ -64,13 +64,13 @@ class DuplicateEventTest {
                     "eventId": "%s",
                     "customerId": "%s",
                     "trackingNumber": "SD-DUP-001",
-                    "newPublicStatus": "PICKED_UP",
+                    "newPublicStatus": "DELIVERED",
                     "courierName": "Kasun"
                 }
                 """.formatted(eventId, customerId);
 
         MessageProperties props = new MessageProperties();
-        props.setReceivedRoutingKey("parcel.status.changed.picked_up");
+        props.setReceivedRoutingKey("parcel.status.changed.delivered");
         Message message = new Message(json.getBytes(StandardCharsets.UTF_8), props);
 
         // First message arrival: eventId is not yet processed

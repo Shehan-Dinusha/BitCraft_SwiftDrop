@@ -33,7 +33,7 @@ class StatusTriggersTest {
     }
 
     @Test
-    @DisplayName("PickedUpTrigger should match PICKED_UP and build an EMAIL request")
+    @DisplayName("PickedUpTrigger should match PICKED_UP and build an in-app request (no email)")
     void testPickedUpTrigger() {
         UUID customerId = UUID.randomUUID();
         String json = """
@@ -56,13 +56,13 @@ class StatusTriggersTest {
         assertThat(requests).hasSize(1);
         DispatchNotificationRequest req = requests.getFirst();
         assertThat(req.recipientId()).isEqualTo(customerId);
-        assertThat(req.channel()).isEqualTo("EMAIL");
+        assertThat(req.channel()).isEqualTo(NotificationTrigger.IN_APP);
         assertThat(req.templateCode()).isEqualTo("PARCEL_PICKED_UP");
         assertThat(req.templateParams()).containsEntry("courierName", "Amila");
     }
 
     @Test
-    @DisplayName("OutForDeliveryTrigger should match OUT_FOR_DELIVERY and build an EMAIL request")
+    @DisplayName("OutForDeliveryTrigger should match OUT_FOR_DELIVERY and build an in-app request (no email)")
     void testOutForDeliveryTrigger() {
         UUID customerId = UUID.randomUUID();
         String json = """
@@ -80,7 +80,7 @@ class StatusTriggersTest {
         assertThat(deliveredTrigger.matches(envelope)).isFalse();
 
         List<DispatchNotificationRequest> requests = outForDeliveryTrigger.build(envelope);
-        assertThat(requests).extracting(DispatchNotificationRequest::channel).containsExactly("EMAIL");
+        assertThat(requests).extracting(DispatchNotificationRequest::channel).containsExactly(NotificationTrigger.IN_APP);
         assertThat(requests).allSatisfy(req -> {
             assertThat(req.recipientId()).isEqualTo(customerId);
             assertThat(req.templateCode()).isEqualTo("PARCEL_OUT_FOR_DELIVERY");
