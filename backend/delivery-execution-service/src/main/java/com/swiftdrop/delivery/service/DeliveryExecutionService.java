@@ -476,6 +476,38 @@ public class DeliveryExecutionService {
                         .map(DeliverySessionResponse::handedIn)).toList();
     }
 
+    /**
+     * The parcels of the dispatcher's district (picked up in it or bound for it) delivered or returned on the
+     * day, newest first, so the dispatcher can open their proofs. Any past day; dispatchers only.
+     */
+    @Transactional(readOnly = true)
+    public List<DeliverySessionResponse> getFinishedInDistrict(CallerContext caller, String dateStr) {
+        if (caller == null) {
+            throw new UnauthenticatedCallerException("Caller context is required");
+        }
+        if (caller.role() != UserRole.DISPATCHER || caller.districtId() == null) {
+            throw new ForbiddenException("Only a district's dispatcher can list its finished deliveries");
+        }
+        LocalDate today = CourierHistoryWindow.today();
+        LocalDate day;
+        if (dateStr == null || dateStr.isBlank() || "today".equalsIgnoreCase(dateStr.trim())) {
+            day = today;
+        } else {
+            try {
+                day = LocalDate.parse(dateStr.trim());
+            } catch (DateTimeParseException ex) {
+                throw new IllegalArgumentException("Invalid date format: " + dateStr + ". Expected YYYY-MM-DD or 'today'");
+            }
+            if (day.isAfter(today)) {
+                throw new IllegalArgumentException("Choose today or an earlier day");
+            }
+        }
+        Instant from = day.atStartOfDay(CourierHistoryWindow.ZONE).toInstant();
+        Instant to = day.plusDays(1).atStartOfDay(CourierHistoryWindow.ZONE).toInstant();
+        return deliverySessionRepository.findFinishedInDistrict(caller.districtId(), from, to).stream()
+                .map(DeliverySessionResponse::fromEntity).toList();
+    }
+
     @Transactional(readOnly = true)
     public List<DeliverySessionResponse> getMyDeliveries(CallerContext caller, String dateStr) {
         if (caller == null) {

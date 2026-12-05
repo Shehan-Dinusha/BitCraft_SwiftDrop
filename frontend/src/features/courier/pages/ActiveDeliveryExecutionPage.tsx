@@ -203,6 +203,8 @@ export function ActiveDeliveryExecutionPage() {
   const state = (currentState || 'CREATED') as DeliveryState;
   const reasons = failureReasons(state, viaHubs);
   const mine = Boolean(deliveryId) && handedIn !== deliveryId;
+  // A finished delivery is opened from My deliveries, so the header leads back there.
+  const done = Boolean(session) && isFinished(session?.currentState);
 
   // Handle state transition with optimistic update and rollback on 409 Conflict
   const handleTransition = async (
@@ -274,14 +276,14 @@ export function ActiveDeliveryExecutionPage() {
           <Button
             variant="outline"
             className="min-h-[44px] min-w-[44px] p-2"
-            onClick={() => navigate('/courier')}
-            aria-label="Back to Shift Dashboard"
+            onClick={() => navigate(done ? '/courier/today-deliveries' : '/courier')}
+            aria-label={done ? 'Back to My deliveries' : 'Back to Shift Dashboard'}
           >
             <ArrowLeft className="h-5 w-5" />
           </Button>
           <div>
             <h1 className="text-xl font-bold tracking-tight text-primary sm:text-2xl">
-              Active delivery
+              {done ? 'Delivery details' : 'Active delivery'}
             </h1>
           </div>
         </div>

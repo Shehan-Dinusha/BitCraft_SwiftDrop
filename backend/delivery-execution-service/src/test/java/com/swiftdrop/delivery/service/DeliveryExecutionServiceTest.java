@@ -266,6 +266,39 @@ class DeliveryExecutionServiceTest {
     }
 
     @Test
+    @DisplayName("A dispatcher lists their own district's finished deliveries for a day, any past day")
+    void finishedInDistrictForDispatcher() {
+        CallerContext dispatcher = new CallerContext(UUID.randomUUID(), UserRole.DISPATCHER, null, SriLankanDistrict.GAMPAHA);
+        java.time.LocalDate monthAgo = com.swiftdrop.delivery.security.CourierHistoryWindow.today().minusDays(30);
+        DeliverySession session = new DeliverySession();
+        session.setDeliveryId(deliveryId);
+        session.setTrackingNumber("SD-EV48-3JLW");
+        session.setCurrentState(DeliveryState.DELIVERED);
+        java.time.Instant from = monthAgo.atStartOfDay(com.swiftdrop.delivery.security.CourierHistoryWindow.ZONE).toInstant();
+        when(deliverySessionRepository.findFinishedInDistrict(SriLankanDistrict.GAMPAHA, from,
+                from.plus(java.time.Duration.ofDays(1)))).thenReturn(List.of(session));
+
+        assertThat(deliveryService.getFinishedInDistrict(dispatcher, monthAgo.toString()))
+                .extracting(r -> r.trackingNumber()).containsExactly("SD-EV48-3JLW");
+    }
+
+    @Test
+    @DisplayName("Only a dispatcher with a district lists finished deliveries; a future day is refused")
+    void finishedInDistrictRules() {
+        CallerContext courier = new CallerContext(courierId, UserRole.COURIER, null, SriLankanDistrict.COLOMBO);
+        CallerContext admin = new CallerContext(UUID.randomUUID(), UserRole.SYSTEM_ADMIN, null, null);
+        CallerContext dispatcher = new CallerContext(UUID.randomUUID(), UserRole.DISPATCHER, null, SriLankanDistrict.COLOMBO);
+        String tomorrow = com.swiftdrop.delivery.security.CourierHistoryWindow.today().plusDays(1).toString();
+
+        assertThatThrownBy(() -> deliveryService.getFinishedInDistrict(courier, null)).isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> deliveryService.getFinishedInDistrict(admin, null)).isInstanceOf(ForbiddenException.class);
+        assertThatThrownBy(() -> deliveryService.getFinishedInDistrict(dispatcher, tomorrow))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> deliveryService.getFinishedInDistrict(dispatcher, "05/12/2026"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     @DisplayName("getMyDeliveries with invalid date format throws IllegalArgumentException")
     void testGetMyDeliveriesInvalidDateFormat() {
         CallerContext caller = new CallerContext(courierId, UserRole.COURIER, null, SriLankanDistrict.COLOMBO);
