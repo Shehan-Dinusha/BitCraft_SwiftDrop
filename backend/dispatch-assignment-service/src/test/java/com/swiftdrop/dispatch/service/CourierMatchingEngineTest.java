@@ -3,6 +3,7 @@ package com.swiftdrop.dispatch.service;
 import com.swiftdrop.contracts.enums.OrderSpeed;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import com.swiftdrop.contracts.events.order.OrderCreatedEvent;
+import com.swiftdrop.dispatch.client.MerchantNameClient;
 import com.swiftdrop.dispatch.domain.entity.DispatchAssignment;
 import com.swiftdrop.dispatch.domain.enums.AssignmentStatus;
 import com.swiftdrop.dispatch.domain.repository.DispatchAssignmentRepository;
@@ -35,6 +36,9 @@ class CourierMatchingEngineTest {
 
     @Mock
     private DispatchAssignmentRepository assignmentRepository;
+
+    @Mock
+    private MerchantNameClient merchantNames;
 
     @InjectMocks
     private CourierMatchingEngine matchingEngine;
@@ -75,6 +79,61 @@ class CourierMatchingEngineTest {
         assertThat(result.getEstimatedPickupMinutes()).isEqualTo(15);
         assertThat(result.getRetryCount()).isZero();
         assertThat(result.getLastOrderCreatedEventId()).isEqualTo(event.eventId());
+    }
+
+    @Test
+    @DisplayName("A customer's order naming a merchant is not the shop's: no shop name, nothing asked")
+    void customerOrderHasNoShopName() {
+        when(assignmentRepository.findByOrderId(orderId)).thenReturn(Optional.empty());
+        when(assignmentRepository.save(any(DispatchAssignment.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        assertThat(matchingEngine.processOrderCreated(event(UUID.randomUUID(), OrderSpeed.STANDARD)).getMerchantName()).isNull();
+        verify(assignmentRepository, never()).findLatestMerchantName(any());
+        verify(merchantNames, never()).name(any());
+    }
+
+    @Test
+    @DisplayName("A shop's parcel takes the name its other parcels have, without asking the merchant service")
+    void shopNameFromItsOtherParcels() {
+        customerId = merchantId;
+        when(assignmentRepository.findByOrderId(orderId)).thenReturn(Optional.empty());
+        when(assignmentRepository.save(any(DispatchAssignment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(assignmentRepository.findLatestMerchantName(merchantId)).thenReturn(Optional.of("Southern Lantern Crafts"));
+
+        assertThat(matchingEngine.processOrderCreated(event(UUID.randomUUID(), OrderSpeed.STANDARD)).getMerchantName())
+                .isEqualTo("Southern Lantern Crafts");
+        verify(merchantNames, never()).name(any());
+    }
+
+    @Test
+    @DisplayName("A new shop's name is asked once and given to its earlier unnamed parcels too")
+    void newShopNameIsAsked() {
+        customerId = merchantId;
+        when(assignmentRepository.findByOrderId(orderId)).thenReturn(Optional.empty());
+        when(assignmentRepository.save(any(DispatchAssignment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(assignmentRepository.findLatestMerchantName(merchantId)).thenReturn(Optional.empty());
+        when(merchantNames.name(merchantId)).thenReturn(Optional.of("Lagoon Catch Exports"));
+        when(assignmentRepository.nameUnnamedParcels(merchantId, "Lagoon Catch Exports")).thenReturn(9);
+
+        assertThat(matchingEngine.processOrderCreated(event(UUID.randomUUID(), OrderSpeed.STANDARD)).getMerchantName())
+                .isEqualTo("Lagoon Catch Exports");
+        verify(assignmentRepository).nameUnnamedParcels(merchantId, "Lagoon Catch Exports");
+    }
+
+    @Test
+    @DisplayName("Without an answer from the merchant service the parcel still enters the queue, unnamed")
+    void unknownShopNameStillQueues() {
+        customerId = merchantId;
+        when(assignmentRepository.findByOrderId(orderId)).thenReturn(Optional.empty());
+        when(assignmentRepository.save(any(DispatchAssignment.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(assignmentRepository.findLatestMerchantName(merchantId)).thenReturn(Optional.empty());
+        when(merchantNames.name(merchantId)).thenReturn(Optional.empty());
+
+        DispatchAssignment result = matchingEngine.processOrderCreated(event(UUID.randomUUID(), OrderSpeed.STANDARD));
+
+        assertThat(result.getStatus()).isEqualTo(AssignmentStatus.UNASSIGNED);
+        assertThat(result.getMerchantName()).isNull();
+        verify(assignmentRepository, never()).nameUnnamedParcels(any(), any());
     }
 
     @Test
