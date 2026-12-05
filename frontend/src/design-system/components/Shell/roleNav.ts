@@ -12,6 +12,8 @@ export interface NavEntry {
   count?: number;
   /** Route the item links to. Entries without one are shown only in the catalog until the page exists. */
   to?: string;
+  /** Set while the item can't be used: it is shown greyed out, not as a link, with this as the reason. */
+  disabledReason?: string;
 }
 
 export interface RoleShellSpec {

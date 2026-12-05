@@ -24,6 +24,7 @@ import { useAuthStore } from '@/store/useAuthStore';
 import { logoutUser } from '@/services/api/authApi';
 import { forgetDeviceOnSignOut } from '@/features/pwa/webPush';
 import { roleHome } from '@/app/roleHome';
+import { NEEDS_APPROVAL, useMerchantApproval } from '@/features/merchant/useMerchantApproval';
 import type { PersonaRole } from '@/types/contracts';
 
 /**
@@ -120,6 +121,9 @@ const routedNav: Record<ShellRole, NavEntry[]> = {
   ]
 };
 
+/** Merchant menu items whose pages need an approved business. */
+const NEEDS_MERCHANT_APPROVAL = new Set(['webhooks']);
+
 const catalogEntry: NavEntry = {
   id: 'catalog',
   label: 'Design catalog',
@@ -171,10 +175,17 @@ export function AppShell() {
     [role, unreadCount]
   );
 
-  const tabs = useMemo<NavEntry[]>(
-    () => (hasInbox ? [...routedNav[shellRole], notificationsEntry] : routedNav[shellRole]),
-    [shellRole, hasInbox, notificationsEntry]
-  );
+  // Before approval the merchant APIs refuse a merchant, so the pages built on them are greyed out.
+  // The dashboard explains the application, and the API guide is plain reading, so both stay open.
+  const { approved: merchantApproved } = useMerchantApproval(shellRole === 'merchant');
+  const tabs = useMemo<NavEntry[]>(() => {
+    const routed = routedNav[shellRole].map((entry) =>
+      shellRole === 'merchant' && merchantApproved === false && NEEDS_MERCHANT_APPROVAL.has(entry.id)
+        ? { ...entry, disabledReason: NEEDS_APPROVAL }
+        : entry
+    );
+    return hasInbox ? [...routed, notificationsEntry] : routed;
+  }, [shellRole, hasInbox, notificationsEntry, merchantApproved]);
   // The design catalog is a developer tool, so real users never see it in their menu.
   const entries = import.meta.env.DEV && isDevSession ? [...tabs, catalogEntry] : tabs;
   const activeEntry = entries
@@ -233,6 +244,7 @@ export function AppShell() {
               count={entry.count}
               active={active}
               rail={rail}
+              disabledReason={entry.disabledReason}
               className={shellRole === 'courier' ? 'min-h-target' : undefined}
             />
           )}
