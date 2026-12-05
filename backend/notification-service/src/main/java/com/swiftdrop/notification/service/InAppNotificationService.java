@@ -2,6 +2,7 @@ package com.swiftdrop.notification.service;
 
 import com.swiftdrop.notification.domain.entity.InAppNotification;
 import com.swiftdrop.notification.domain.repository.InAppNotificationRepository;
+import com.swiftdrop.notification.messaging.trigger.TeamNotification;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -73,6 +74,24 @@ public class InAppNotificationService {
                 .build());
         log.info("Saved team notification id={} for audience={}", saved.getId(), audience);
         return saved;
+    }
+
+    /**
+     * Writes a team notification; one with a group key joins the entry of its audience with the same key
+     * (see {@link TeamNotification#groupKey()}).
+     */
+    @Transactional
+    public InAppNotification saveTeamNotification(TeamNotification team) {
+        if (team.groupKey() == null || team.groupedBody() == null || team.audience() == null
+                || team.audience().isBlank()) {
+            return saveTeamNotification(team.audience(), team.notificationType(), team.title(), team.body(),
+                    team.trackingNumber());
+        }
+        repository.upsertGroupedTeamRow(team.audience(), team.notificationType(),
+                team.title() != null ? team.title() : "SwiftDrop Update", team.body() != null ? team.body() : "",
+                team.trackingNumber(), team.groupKey(), team.groupedBody());
+        log.info("Saved grouped team notification {} for audience={}", team.groupKey(), team.audience());
+        return repository.findByAudienceAndGroupKey(team.audience(), team.groupKey()).orElse(null);
     }
 
     @Transactional(readOnly = true)

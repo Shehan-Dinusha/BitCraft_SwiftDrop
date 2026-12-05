@@ -12,7 +12,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 /**
- * Triggers an EMAIL notification when a parcel is picked up by a courier.
+ * Tells the sender a courier picked their parcel up: in the app and on their devices, no email (the booking
+ * and the delivery are the emails; this step is routine).
  * Template: {@code PARCEL_PICKED_UP}
  */
 @Slf4j
@@ -48,6 +49,6 @@ public class PickedUpTrigger implements NotificationTrigger {
         }
         params.put("status", "PICKED_UP");
 
-        return NotificationTrigger.email(recipientIdOpt.get(), "PARCEL_PICKED_UP", params, trackingNumber);
+        return NotificationTrigger.inApp(recipientIdOpt.get(), "PARCEL_PICKED_UP", params, trackingNumber);
     }
 }

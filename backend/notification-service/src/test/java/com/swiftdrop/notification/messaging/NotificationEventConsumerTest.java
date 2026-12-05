@@ -55,6 +55,40 @@ class NotificationEventConsumerTest {
     }
 
     @Test
+    @DisplayName("Courier assigned: the courier's inbox row has the rendered text and no email is sent; "
+            + "the merchant's row is grouped by visit")
+    void courierAssignedIsInAppOnly() {
+        UUID courierId = UUID.randomUUID();
+        UUID merchantId = UUID.randomUUID();
+        com.swiftdrop.notification.service.TemplateRendererService renderer =
+                mock(com.swiftdrop.notification.service.TemplateRendererService.class);
+        when(renderer.renderTemplate(eq("COURIER_ASSIGNED"), any())).thenReturn(
+                new com.swiftdrop.notification.service.TemplateRendererService.RenderedNotification(
+                        "New SwiftDrop delivery assigned", "Parcel SD-AAAA-BBBB has been assigned to you.", "EMAIL"));
+        com.swiftdrop.notification.service.MerchantDirectory merchants =
+                mock(com.swiftdrop.notification.service.MerchantDirectory.class);
+        when(merchants.isMerchant(any())).thenAnswer(call -> merchantId.equals(call.getArgument(0)));
+        consumer = new NotificationEventConsumer(objectMapper, dispatcher, List.of(new CourierAssignedTrigger()),
+                processedEventRepository, inAppNotificationService, merchants, null, renderer);
+        MessageProperties props = new MessageProperties();
+        props.setReceivedRoutingKey("dispatch.courier.assigned");
+        String json = """
+                {"correlationId":"%s","courierId":"%s","courierName":"Dilini","trackingNumber":"SD-AAAA-BBBB",
+                 "merchantId":"%s"}
+                """.formatted(UUID.randomUUID(), courierId, merchantId);
+
+        consumer.onNotificationEvent(new Message(json.getBytes(StandardCharsets.UTF_8), props));
+
+        verify(dispatcher, never()).dispatch(any());
+        verify(inAppNotificationService).saveNotification(courierId, "COURIER_ASSIGNED", "New SwiftDrop delivery assigned",
+                "Parcel SD-AAAA-BBBB has been assigned to you.", "SD-AAAA-BBBB");
+        ArgumentCaptor<TeamNotification> team = ArgumentCaptor.forClass(TeamNotification.class);
+        verify(inAppNotificationService).saveTeamNotification(team.capture());
+        assertThat(team.getValue().audience()).isEqualTo("MERCHANT:" + merchantId);
+        assertThat(team.getValue().groupKey()).startsWith("courier:" + courierId + ":");
+    }
+
+    @Test
     @DisplayName("A recipient without an account is emailed at their own address, with no inbox row")
     void recipientEmailHasNoInboxRow() {
         UUID customerId = UUID.randomUUID();
@@ -67,16 +101,16 @@ class NotificationEventConsumerTest {
 
             @Override
             public List<DispatchNotificationRequest> build(EventEnvelope envelope) {
-                return List.of(new DispatchNotificationRequest(recipientKey, "EMAIL", "RECIPIENT_PICKED_UP",
+                return List.of(new DispatchNotificationRequest(recipientKey, "EMAIL", "RECIPIENT_DELIVERED",
                         "kamal@example.com", java.util.Map.of("trackingNumber", "SD-2222"), "SD-2222"));
             }
         };
-        consumer = new NotificationEventConsumer(objectMapper, dispatcher, List.of(new PickedUpTrigger(), recipientTrigger),
+        consumer = new NotificationEventConsumer(objectMapper, dispatcher, List.of(new DeliveredTrigger(), recipientTrigger),
                 processedEventRepository, inAppNotificationService);
         MessageProperties props = new MessageProperties();
         props.setReceivedRoutingKey("parcel.status.changed");
         String json = """
-                {"customerId":"%s","trackingNumber":"SD-2222","newPublicStatus":"PICKED_UP"}
+                {"customerId":"%s","trackingNumber":"SD-2222","newPublicStatus":"DELIVERED"}
                 """.formatted(customerId);
 
         consumer.onNotificationEvent(new Message(json.getBytes(StandardCharsets.UTF_8), props));
@@ -84,13 +118,13 @@ class NotificationEventConsumerTest {
         ArgumentCaptor<DispatchNotificationRequest> captor = ArgumentCaptor.forClass(DispatchNotificationRequest.class);
         verify(dispatcher, times(2)).dispatch(captor.capture());
         assertThat(captor.getAllValues()).extracting(DispatchNotificationRequest::templateCode)
-                .containsExactly("PARCEL_PICKED_UP", "RECIPIENT_PICKED_UP");
+                .containsExactly("PARCEL_DELIVERED", "RECIPIENT_DELIVERED");
         verify(inAppNotificationService).saveNotification(eq(customerId), any(), any(), any(), any());
         verify(inAppNotificationService, never()).saveNotification(eq(recipientKey), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("Should consume parcel status changed event and dispatch EMAIL notification for PICKED_UP")
+    @DisplayName("PICKED_UP: an inbox row for the sender, no email")
     void testConsumePickedUpEvent() {
         UUID customerId = UUID.randomUUID();
         String json = """
@@ -108,20 +142,12 @@ class NotificationEventConsumerTest {
 
         consumer.onNotificationEvent(message);
 
-        ArgumentCaptor<DispatchNotificationRequest> captor = ArgumentCaptor.forClass(DispatchNotificationRequest.class);
-        verify(dispatcher).dispatch(captor.capture());
-
-        DispatchNotificationRequest request = captor.getValue();
-        assertThat(request.recipientId()).isEqualTo(customerId);
-        assertThat(request.templateCode()).isEqualTo("PARCEL_PICKED_UP");
-        assertThat(request.channel()).isEqualTo("EMAIL");
-        assertThat(request.referenceId()).isEqualTo("SD-1111");
-        assertThat(request.templateParams()).containsEntry("courierName", "Kamal Perera");
+        verify(dispatcher, never()).dispatch(any());
         verify(inAppNotificationService).saveNotification(eq(customerId), eq("PARCEL_PICKED_UP"), any(), any(), eq("SD-1111"));
     }
 
     @Test
-    @DisplayName("Should dispatch EMAIL notification for OUT_FOR_DELIVERY status")
+    @DisplayName("OUT_FOR_DELIVERY: an inbox row for the sender, no email")
     void testConsumeOutForDeliveryEvent() {
         UUID customerId = UUID.randomUUID();
         String json = """
@@ -139,15 +165,7 @@ class NotificationEventConsumerTest {
 
         consumer.onNotificationEvent(message);
 
-        ArgumentCaptor<DispatchNotificationRequest> captor = ArgumentCaptor.forClass(DispatchNotificationRequest.class);
-        verify(dispatcher).dispatch(captor.capture());
-
-        assertThat(captor.getAllValues()).extracting(DispatchNotificationRequest::channel).containsExactly("EMAIL");
-        assertThat(captor.getAllValues()).allSatisfy(request -> {
-            assertThat(request.recipientId()).isEqualTo(customerId);
-            assertThat(request.templateCode()).isEqualTo("PARCEL_OUT_FOR_DELIVERY");
-            assertThat(request.templateParams()).containsEntry("courierName", "Sunil Shantha");
-        });
+        verify(dispatcher, never()).dispatch(any());
         verify(inAppNotificationService, times(1)).saveNotification(eq(customerId), eq("PARCEL_OUT_FOR_DELIVERY"), any(), any(), eq("SD-3333"));
     }
 
