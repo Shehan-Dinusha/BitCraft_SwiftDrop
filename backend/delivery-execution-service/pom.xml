@@ -31,6 +31,20 @@
             <groupId>com.azure</groupId>
             <artifactId>azure-storage-blob</artifactId>
             <version>12.37.2</version>
+            <exclusions>
+                <!-- Its Netty 4.2 jars clash with the Netty 4.1 that Spring Boot pins: photo downloads hung.
+                     The JDK HTTP client below needs no Netty. -->
+                <exclusion>
+                    <groupId>com.azure</groupId>
+                    <artifactId>azure-core-http-netty</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>com.azure</groupId>
+            <artifactId>azure-core-http-jdk-httpclient</artifactId>
+            <!-- Keep on the azure-core version azure-storage-blob brings (1.61.0). -->
+            <version>1.3.0</version>
         </dependency>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
         <dependency><groupId>org.testcontainers</groupId><artifactId>junit-jupiter</artifactId><scope>test</scope></dependency>
