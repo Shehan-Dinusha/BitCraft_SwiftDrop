@@ -41,6 +41,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/deliveries/finished": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Parcels of the dispatcher's district delivered or returned on a day
+         * @description Dispatchers only. Parcels picked up in or bound for the caller's district that were delivered, or returned to the sender, on the day (Sri Lanka time), newest first. Any past day; defaults to today.
+         */
+        get: operations["getFinishedDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/deliveries/{deliveryId}": {
         parameters: {
             query?: never;
@@ -1040,6 +1060,50 @@ export interface operations {
             };
             /** @description Malformed date, or a day outside the last 7 days */
             400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getFinishedDeliveries: {
+        parameters: {
+            query?: {
+                /** @description Day to list, as yyyy-MM-dd, today or earlier. Defaults to today. */
+                date?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Finished deliveries retrieved */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiResponseListDeliverySessionResponse"];
+                };
+            };
+            /** @description Malformed date, or a day in the future */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid gateway identity headers */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The caller is not a dispatcher with a district */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -1,14 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { RefreshCw, Search } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { Button, StatusBanner, SurfaceCard, Tabs } from '@/design-system';
 import { Input } from '@/design-system/primitives/Input';
 import { useAuthStore } from '@/store/useAuthStore';
 import { parseApiError } from '@/services/api/apiError';
-import { deliveryApi, type DeliveryFailureReason } from '@/services/api/deliveryApi';
+import {
+  deliveryApi,
+  type DeliveryFailureReason,
+  type DeliverySessionResponse
+} from '@/services/api/deliveryApi';
 import { dispatchApi, type DispatchAssignmentResponse } from '@/services/api/dispatchApi';
 import { districtLabel } from '@/features/profile/profileFormat';
+import { colomboIsoToday } from '@/utils/recentDays';
 import { ManualDispatchOverrideModal } from '../components/ManualDispatchOverrideModal';
 import { AssignedTab } from '../components/dispatch/AssignedTab';
 import { CouriersTab } from '../components/dispatch/CouriersTab';
@@ -16,7 +21,8 @@ import { TableSkeleton } from '../components/dispatch/DispatchTable';
 import { IncomingTab, ReadyToSendTab } from '../components/dispatch/HubTabs';
 import { ReturnsTab, type ReturnStep } from '../components/dispatch/ReturnsTab';
 import { ToAssignTab } from '../components/dispatch/ToAssignTab';
-import { ParcelLookupDrawer } from '../components/dispatch/ParcelLookupDrawer';
+import { DeliveredTab, matchesFinished } from '../components/dispatch/DeliveredTab';
+import { ParcelProofModal } from '../components/dispatch/ParcelProofModal';
 import { useDispatchData } from '../components/dispatch/useDispatchData';
 import {
   matchesCourier,
@@ -102,16 +108,16 @@ export function DispatchBoardPage() {
   const [submitting, setSubmitting] = useState(false);
   const [assignError, setAssignError] = useState<string | null>(null);
   const [hubBusy, setHubBusy] = useState(false);
-  const [lookupOpen, setLookupOpen] = useState(false);
+  const [finishedDay, setFinishedDay] = useState(() => colomboIsoToday());
+  const [proofOf, setProofOf] = useState<DeliverySessionResponse | null>(null);
   // Hub steps done here, hidden at once while dispatch catches up. An order takes each step only once
   // per delivery attempt.
   const [done, setDone] = useState<ReadonlySet<string>>(new Set());
   const lagTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(lagTimer.current), []);
 
-  const { unassigned, assigned, ready, sent, incoming, returns, couriers, refresh } = useDispatchData(
-    user?.id
-  );
+  const { unassigned, assigned, ready, sent, incoming, returns, couriers, finished, refresh } =
+    useDispatchData(user?.id, finishedDay);
 
   const suggestions = useQuery({
     queryKey: ['dispatch-suggestions', selectedOrder?.orderId],
@@ -145,7 +151,8 @@ export function DispatchBoardPage() {
       list: incoming
     },
     { id: 'returns', label: 'Returns', count: returns.data && returnOrders.length, list: returns },
-    { id: 'couriers', label: 'Couriers', count: couriers.data?.length, list: couriers }
+    { id: 'couriers', label: 'Couriers', count: couriers.data?.length, list: couriers },
+    { id: 'delivered', label: 'Delivered', count: finished.data?.length, list: finished }
   ];
   const current = tabs.find((tab) => tab.id === params.get('tab')) ?? tabs[0];
   const openTab = (id: string) => setParams({ tab: id }, { replace: true });
@@ -153,7 +160,7 @@ export function DispatchBoardPage() {
   const searching = query.trim() !== '';
   const search = (orders: DispatchAssignmentResponse[]) =>
     orders.filter((order) => matchesOrder(order, query));
-  const lists = [unassigned, assigned, ready, sent, incoming, returns, couriers];
+  const lists = [unassigned, assigned, ready, sent, incoming, returns, couriers, finished];
   const failed = lists.some((list) => list.isError);
   const fetching = lists.some((list) => list.isFetching);
   // Waiting times are measured at the last refresh, which is at most a few seconds ago.
@@ -281,6 +288,17 @@ export function DispatchBoardPage() {
             onRun={(orders, step, reason) => void runHubStep(orders, step, reason)}
           />
         );
+      case 'delivered':
+        return (
+          <DeliveredTab
+            deliveries={(finished.data ?? []).filter((delivery) => matchesFinished(delivery, query))}
+            district={user?.district}
+            day={finishedDay}
+            onDayChange={setFinishedDay}
+            searching={searching}
+            onOpen={setProofOf}
+          />
+        );
       case 'couriers':
         return (
           <CouriersTab
@@ -314,14 +332,6 @@ export function DispatchBoardPage() {
           ) : null}
         </div>
         <div className="flex flex-wrap items-end gap-2">
-          <Button
-            variant="outline"
-            density="compact"
-            leftIcon={<Search />}
-            onClick={() => setLookupOpen(true)}
-          >
-            Find a parcel
-          </Button>
           <Button
             variant="outline"
             density="compact"
@@ -381,11 +391,7 @@ export function DispatchBoardPage() {
         onSubmit={(courierId) => void handleAssign(courierId)}
       />
 
-      <ParcelLookupDrawer
-        open={lookupOpen}
-        onClose={() => setLookupOpen(false)}
-        initialTrackingNumber={current.id === 'couriers' ? '' : query}
-      />
+      <ParcelProofModal delivery={proofOf} onClose={() => setProofOf(null)} />
     </main>
   );
 }

@@ -1,6 +1,7 @@
 package com.swiftdrop.delivery;
 
 import com.swiftdrop.contracts.enums.DeliveryState;
+import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import com.swiftdrop.delivery.domain.entity.DeliverySession;
 import com.swiftdrop.delivery.domain.repository.DeliverySessionRepository;
 import org.junit.jupiter.api.DisplayName;
@@ -56,6 +57,42 @@ class CourierDeliveriesQueryIT {
         assertThat(repository.findTodayAndOpenByCourierId(courierId, startOfDay, endOfDay))
                 .extracting(DeliverySession::getTrackingNumber)
                 .containsExactly("SD-OPEN-OLD1", "SD-DONE-NEW1");
+    }
+
+    @Test
+    @DisplayName("A district's finished list: delivered or returned that day, from or to the district, newest first")
+    void finishedInDistrict() {
+        Instant morning = startOfDay.plus(Duration.ofHours(4));
+        Instant evening = startOfDay.plus(Duration.ofHours(12));
+        finished("SD-FROM-COL1", SriLankanDistrict.COLOMBO, SriLankanDistrict.GAMPAHA, DeliveryState.DELIVERED, morning);
+        finished("SD-INTO-COL1", SriLankanDistrict.KANDY, SriLankanDistrict.COLOMBO, DeliveryState.DELIVERED, evening);
+        finished("SD-BACK-COL1", SriLankanDistrict.COLOMBO, SriLankanDistrict.GALLE, DeliveryState.RETURNED, startOfDay.plus(Duration.ofHours(8)));
+        finished("SD-ELSE-KAN1", SriLankanDistrict.KANDY, SriLankanDistrict.MATARA, DeliveryState.DELIVERED, morning);
+        finished("SD-PREV-COL1", SriLankanDistrict.COLOMBO, SriLankanDistrict.COLOMBO, DeliveryState.DELIVERED, startOfDay.minus(Duration.ofHours(1)));
+        save("SD-OPEN-COL1", courierId, DeliveryState.OUT_FOR_DELIVERY, morning);
+
+        assertThat(repository.findFinishedInDistrict(SriLankanDistrict.COLOMBO, startOfDay, endOfDay))
+                .extracting(DeliverySession::getTrackingNumber)
+                .containsExactly("SD-INTO-COL1", "SD-BACK-COL1", "SD-FROM-COL1");
+    }
+
+    private void finished(String trackingNumber, SriLankanDistrict from, SriLankanDistrict to, DeliveryState state,
+                          Instant at) {
+        DeliverySession session = new DeliverySession();
+        session.setOrderId(UUID.randomUUID());
+        session.setTrackingNumber(trackingNumber);
+        session.setCourierId(courierId);
+        session.setCurrentState(state);
+        session.setPickupDistrict(from);
+        session.setDeliveryDistrict(to);
+        if (state == DeliveryState.RETURNED) {
+            session.setReturnedAt(at);
+        } else {
+            session.setDeliveredAt(at);
+        }
+        session.setCreatedAt(at.minus(Duration.ofDays(1)));
+        session.setUpdatedAt(at);
+        repository.saveAndFlush(session);
     }
 
     private void save(String trackingNumber, UUID courier, DeliveryState state, Instant at) {

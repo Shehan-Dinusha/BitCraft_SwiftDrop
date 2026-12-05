@@ -95,6 +95,15 @@ export const deliveryApi = {
     return data.data;
   },
 
+  /** Dispatcher: the district's parcels delivered or returned on a day (yyyy-MM-dd), newest first. */
+  getFinishedDeliveries: async (date: string) => {
+    const { data } = await apiClient.get<{ success: boolean; data: DeliverySessionResponse[] }>(
+      '/v1/deliveries/finished',
+      { params: { date } }
+    );
+    return data.data;
+  },
+
   transitionDelivery: async (deliveryId: string, request: TransitionDeliveryRequest) => {
     const { data } = await apiClient.post<{ success: boolean; data: DeliverySessionResponse }>(
       `/v1/deliveries/${deliveryId}/transition`,

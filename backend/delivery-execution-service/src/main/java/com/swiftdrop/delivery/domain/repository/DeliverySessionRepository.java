@@ -30,6 +30,16 @@ public interface DeliverySessionRepository extends JpaRepository<DeliverySession
             @org.springframework.data.repository.query.Param("startOfDay") java.time.Instant startOfDay,
             @org.springframework.data.repository.query.Param("endOfDay") java.time.Instant endOfDay);
 
+    /**
+     * Parcels picked up in or bound for the district that were delivered, or returned to the sender, in the
+     * period: the dispatcher's record of finished work, newest first.
+     */
+    @org.springframework.data.jpa.repository.Query("SELECT s FROM DeliverySession s WHERE (s.pickupDistrict = :district OR s.deliveryDistrict = :district) AND ((s.currentState = com.swiftdrop.contracts.enums.DeliveryState.DELIVERED AND s.deliveredAt >= :from AND s.deliveredAt < :to) OR (s.currentState = com.swiftdrop.contracts.enums.DeliveryState.RETURNED AND s.returnedAt >= :from AND s.returnedAt < :to)) ORDER BY COALESCE(s.deliveredAt, s.returnedAt) DESC")
+    List<DeliverySession> findFinishedInDistrict(
+            @org.springframework.data.repository.query.Param("district") com.swiftdrop.contracts.enums.SriLankanDistrict district,
+            @org.springframework.data.repository.query.Param("from") java.time.Instant from,
+            @org.springframework.data.repository.query.Param("to") java.time.Instant to);
+
     /** Today's deliveries plus every unfinished one, so a job assigned on an earlier day is not lost. */
     @org.springframework.data.jpa.repository.Query("SELECT s FROM DeliverySession s WHERE s.courierId = :courierId AND (s.currentState NOT IN (com.swiftdrop.contracts.enums.DeliveryState.DELIVERED, com.swiftdrop.contracts.enums.DeliveryState.RETURNED, com.swiftdrop.contracts.enums.DeliveryState.FAILED, com.swiftdrop.contracts.enums.DeliveryState.CANCELLED) OR (s.createdAt >= :startOfDay AND s.createdAt < :endOfDay) OR (s.updatedAt >= :startOfDay AND s.updatedAt < :endOfDay)) ORDER BY s.createdAt ASC")
     List<DeliverySession> findTodayAndOpenByCourierId(
