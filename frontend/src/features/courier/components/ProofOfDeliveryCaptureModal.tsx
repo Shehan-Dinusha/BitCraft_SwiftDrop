@@ -5,6 +5,8 @@ import { Input } from '@/design-system/primitives/Input';
 import { Field } from '@/design-system/primitives/Field';
 import { StatusBanner } from '@/design-system/components/StatusBanner/StatusBanner';
 import { deliveryApi } from '@/services/api/deliveryApi';
+import { apiErrorMessage } from '@/services/api/apiErrorMessage';
+import { toUploadablePhoto } from '@/features/courier/utils/toUploadablePhoto';
 import { Camera, PenTool, CheckCircle2, X } from 'lucide-react';
 
 export interface ProofOfDeliveryCaptureModalProps {
@@ -66,13 +68,9 @@ export function ProofOfDeliveryCaptureModal({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    // Any image is fine here: toUploadablePhoto turns other formats and large photos into a JPEG on submit.
     if (!file.type.startsWith('image/')) {
-      setErrorMsg('Only JPEG and PNG image files are supported.');
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      setErrorMsg('Selected photo exceeds the 5 MB maximum size limit.');
+      setErrorMsg('Choose an image file.');
       return;
     }
 
@@ -104,9 +102,11 @@ export function ProofOfDeliveryCaptureModal({
       setErrorMsg(null);
 
       // 1. Upload photo + recipient name; the backend marks the proof verified on success.
+      //    The backend takes only JPEG/PNG up to 5 MB, so other formats are re-encoded first.
+      const uploadable = await toUploadablePhoto(photoFile);
       await deliveryApi.uploadProofOfDeliveryMultipart(
         deliveryId,
-        photoFile,
+        uploadable,
         recipientName.trim(),
         recipientSignature.trim() || undefined
       );
@@ -124,8 +124,7 @@ export function ProofOfDeliveryCaptureModal({
         setRecipientSignature('');
       }, 1000);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'The photo could not be uploaded. Try again.';
-      setErrorMsg(msg);
+      setErrorMsg(apiErrorMessage(err, 'The photo could not be uploaded. Try again.'));
     } finally {
       setLoading(false);
     }
@@ -187,7 +186,7 @@ export function ProofOfDeliveryCaptureModal({
                   </div>
                   <div>
                     <span className="text-sm font-bold text-brand-primary">Take photo</span>
-                    <p className="text-xs text-secondary">or choose one (JPEG/PNG, up to 5 MB)</p>
+                    <p className="text-xs text-secondary">or choose one from the gallery</p>
                   </div>
                 </label>
               ) : (
