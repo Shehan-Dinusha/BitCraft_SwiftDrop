@@ -20,6 +20,7 @@ import { FsmStatusBadge } from '@/design-system/components/FsmStatusBadge/FsmSta
 import { cn } from '@/utils/cn';
 import { JobDetailsCard } from '../components/JobDetailsCard';
 import { OneTapStateTransitionCard } from '../components/OneTapStateTransitionCard';
+import { ProofOfDeliveryPanel } from '@/features/proof-of-delivery/ProofOfDeliveryPanel';
 import { courierStep, type CourierStepIcon } from '../components/courierStep';
 import { ProofOfDeliveryCaptureModal } from '../components/ProofOfDeliveryCaptureModal';
 import { DeliveryFailureReportModal } from '../components/DeliveryFailureReportModal';
@@ -398,6 +399,14 @@ export function ActiveDeliveryExecutionPage() {
               />
             </div>
           </SurfaceCard>
+
+          {session.deliveryId &&
+            (session.currentState === 'DELIVERED' || session.currentState === 'RETURNED') && (
+              <ProofOfDeliveryPanel
+                deliveryId={session.deliveryId}
+                returned={session.currentState === 'RETURNED'}
+              />
+            )}
 
           {orderCancelled && session.currentState !== 'CANCELLED' && (
             <StatusBanner tone="danger" title="This order was cancelled">

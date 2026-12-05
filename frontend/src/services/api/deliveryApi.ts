@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios';
 import { apiClient } from './apiClient';
 import type { components } from '@/types/generated/delivery-execution-service';
 
@@ -133,5 +134,29 @@ export const deliveryApi = {
       `/v1/deliveries/${deliveryId}/proof-of-delivery`
     );
     return data.data;
+  },
+
+  /**
+   * The proof photo as a Blob, fetched with the signed-in user's token (the image is private, so it can't
+   * be an <img src> URL). On failure the server's JSON reason is put back in place of the Blob body, so
+   * `apiErrorMessage` can show it.
+   */
+  getProofOfDeliveryPhoto: async (deliveryId: string): Promise<Blob> => {
+    try {
+      const { data } = await apiClient.get<Blob>(
+        `/v1/deliveries/${deliveryId}/proof-of-delivery/photo`,
+        { responseType: 'blob' }
+      );
+      return data;
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.data instanceof Blob) {
+        try {
+          error.response.data = JSON.parse(await error.response.data.text());
+        } catch {
+          // Not JSON: leave the generic message.
+        }
+      }
+      throw error;
+    }
   }
 };
