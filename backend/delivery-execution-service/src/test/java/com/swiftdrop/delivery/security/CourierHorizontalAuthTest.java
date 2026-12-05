@@ -140,6 +140,66 @@ class CourierHorizontalAuthTest {
     }
 
     @Test
+    @DisplayName("Courier A reading the POD photo of Courier B's delivery returns 403 Forbidden")
+    void testCourierACannotReadPodPhotoForCourierBDelivery() throws Exception {
+        UUID deliveryId = UUID.randomUUID();
+        UUID courierA = UUID.randomUUID();
+
+        doThrow(new ForbiddenException("Courier does not own this delivery resource"))
+                .when(deliveryService).assertCanAccess(eq(deliveryId), any());
+
+        mockMvc.perform(get("/api/v1/deliveries/" + deliveryId + "/proof-of-delivery/photo")
+                        .header(JwtHeaderConstants.X_USER_ID, courierA.toString())
+                        .header(JwtHeaderConstants.X_USER_ROLE, UserRole.COURIER.name()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.status").value(403));
+        org.mockito.Mockito.verifyNoInteractions(storageService);
+    }
+
+    @Test
+    @DisplayName("POD photo without a signed-in caller returns 401")
+    void testPodPhotoRequiresCaller() throws Exception {
+        mockMvc.perform(get("/api/v1/deliveries/" + UUID.randomUUID() + "/proof-of-delivery/photo"))
+                .andExpect(status().isUnauthorized());
+        org.mockito.Mockito.verifyNoInteractions(storageService);
+    }
+
+    @Test
+    @DisplayName("The courier on the delivery gets the POD photo as a private, uncached image")
+    void testCourierCanReadOwnPodPhoto() throws Exception {
+        UUID deliveryId = UUID.randomUUID();
+        UUID courier = UUID.randomUUID();
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF};
+        when(storageService.loadPhoto(eq(deliveryId), any()))
+                .thenReturn(new ProofOfDeliveryStorageService.PodPhoto(jpeg, "image/jpeg"));
+
+        mockMvc.perform(get("/api/v1/deliveries/" + deliveryId + "/proof-of-delivery/photo")
+                        .header(JwtHeaderConstants.X_USER_ID, courier.toString())
+                        .header(JwtHeaderConstants.X_USER_ROLE, UserRole.COURIER.name()))
+                .andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .contentType(MediaType.IMAGE_JPEG))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content().bytes(jpeg))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Cache-Control", org.hamcrest.Matchers.containsString("private")));
+    }
+
+    @Test
+    @DisplayName("A missing POD photo returns 404 with the reason")
+    void testMissingPodPhotoReturns404() throws Exception {
+        UUID deliveryId = UUID.randomUUID();
+        when(storageService.loadPhoto(eq(deliveryId), any()))
+                .thenThrow(new com.swiftdrop.delivery.exception.PhotoNotAvailableException("The photo is no longer available"));
+
+        mockMvc.perform(get("/api/v1/deliveries/" + deliveryId + "/proof-of-delivery/photo")
+                        .header(JwtHeaderConstants.X_USER_ID, UUID.randomUUID().toString())
+                        .header(JwtHeaderConstants.X_USER_ROLE, UserRole.DISPATCHER.name())
+                        .header(JwtHeaderConstants.X_DISTRICT_ID, "COLOMBO"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("The photo is no longer available"));
+    }
+
+    @Test
     @DisplayName("Courier B transitioning own delivery succeeds with 200 OK")
     void testCourierBCanTransitionOwnDelivery() throws Exception {
         UUID deliveryId = UUID.randomUUID();

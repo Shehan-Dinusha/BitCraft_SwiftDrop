@@ -16,6 +16,7 @@ import com.swiftdrop.delivery.dto.TransitionDeliveryRequest;
 import com.swiftdrop.delivery.exception.DeliveryNotFoundException;
 import com.swiftdrop.delivery.exception.InvalidStateTransitionException;
 import com.swiftdrop.delivery.messaging.publisher.DeliveryEventPublisher;
+import com.swiftdrop.delivery.security.CourierHistoryWindow;
 import com.swiftdrop.delivery.security.DeliveryAccessPolicy;
 import com.swiftdrop.delivery.statemachine.DeliveryStateMachine;
 import com.swiftdrop.delivery.statemachine.HubRoute;
@@ -30,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.UUID;
@@ -443,24 +443,26 @@ public class DeliveryExecutionService {
     public List<DeliverySessionResponse> getMyDeliveries(UUID courierId, String dateStr) {
         LocalDate targetDate;
         boolean today = false;
+        LocalDate currentDay = CourierHistoryWindow.today();
         if (dateStr == null || dateStr.isBlank() || "today".equalsIgnoreCase(dateStr.trim())) {
-            targetDate = LocalDate.now(ZoneId.of("Asia/Colombo"));
+            targetDate = currentDay;
             today = true;
-        } else if ("all".equalsIgnoreCase(dateStr.trim())) {
-            return deliverySessionRepository.findByCourierIdOrderByCreatedAtAsc(courierId)
-                    .stream()
-                    .map(DeliverySessionResponse::fromEntity)
-                    .toList();
         } else {
             try {
                 targetDate = LocalDate.parse(dateStr.trim());
             } catch (DateTimeParseException ex) {
                 throw new IllegalArgumentException("Invalid date format: " + dateStr + ". Expected YYYY-MM-DD or 'today'");
             }
+            // A courier keeps a short record of their own work, not their whole history.
+            if (!CourierHistoryWindow.covers(targetDate, currentDay)) {
+                throw new IllegalArgumentException("You can see your deliveries from the last "
+                        + CourierHistoryWindow.DAYS + " days only (" + CourierHistoryWindow.firstDay(currentDay)
+                        + " to " + currentDay + ")");
+            }
         }
 
-        Instant startOfDay = targetDate.atStartOfDay(ZoneId.of("Asia/Colombo")).toInstant();
-        Instant endOfDay = targetDate.plusDays(1).atStartOfDay(ZoneId.of("Asia/Colombo")).toInstant();
+        Instant startOfDay = targetDate.atStartOfDay(CourierHistoryWindow.ZONE).toInstant();
+        Instant endOfDay = targetDate.plusDays(1).atStartOfDay(CourierHistoryWindow.ZONE).toInstant();
 
         List<DeliverySession> sessions = today
                 ? deliverySessionRepository.findTodayAndOpenByCourierId(courierId, startOfDay, endOfDay)

@@ -24,6 +24,8 @@ exception/
 
 `delivery-execution-service` owns the delivery FSM, state guards, courier transitions, PoD storage/verification, and publication of `DeliveryStateChangedEvent`. SwiftDrop does not use device location; do not add GPS endpoints, columns or events. `api-gateway` owns the tracking consumer, public tracking DTO, PII sanitizer proxy, and SSE/WebSocket broadcast hub. Do not move tracking handlers back into delivery execution.
 
+Proof-of-delivery photos are customers' door photos. They live in the private `pod-images` Blob container and are kept forever (no lifecycle rule). They are served only by `GET /api/v1/deliveries/{id}/proof-of-delivery/photo`, which streams the bytes with `Cache-Control: private, no-cache`. Never return a blob URL or SAS link, and never fetch a stored location that isn't this service's container or local folder. Only the courier on the delivery (for 7 days, Sri Lanka time) and a dispatcher of its district (no limit) may see a proof. Merchants and customers may not. `CourierHistoryWindow` holds the 7 days, and the courier's `/deliveries/me?date=` uses the same window.
+
 ## REST and OpenAPI contract rules
 
 - Controllers accept and return Java 25 `record` DTOs, never JPA entities directly.

@@ -33,6 +33,12 @@ public class GlobalExceptionHandler {
                 .body(ApiErrorResponse.of(404, "Not Found", ex.getMessage(), request.getRequestURI()));
     }
 
+    @ExceptionHandler(PhotoNotAvailableException.class)
+    public ResponseEntity<ApiErrorResponse> handlePhotoNotAvailable(PhotoNotAvailableException ex, HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(ApiErrorResponse.of(404, "Not Found", ex.getMessage(), request.getRequestURI()));
+    }
+
     @ExceptionHandler(InvalidStateTransitionException.class)
     public ResponseEntity<ApiErrorResponse> handleInvalidTransition(InvalidStateTransitionException ex, HttpServletRequest request) {
         log.warn("Invalid delivery FSM transition: {}", ex.getMessage());
