@@ -25,6 +25,7 @@ import { MerchantPortalDashboard } from '@/features/merchant/pages/MerchantPorta
 import { MerchantRegistrationPage } from '@/features/merchant/pages/MerchantRegistrationPage';
 import { ApiGuidePage } from '@/features/merchant/pages/ApiGuidePage';
 import { WebhookResiliencyConsolePage } from '@/features/merchant/pages/WebhookResiliencyConsolePage';
+import { MerchantApprovedRoute } from '@/features/merchant/components/MerchantApprovedRoute';
 import { FleetControlTowerPage } from '@/features/admin-ops/pages/FleetControlTowerPage';
 import { ZonePricingEditorPage } from '@/features/admin-ops/pages/ZonePricingEditorPage';
 import { CashDeskPage } from '@/features/admin-ops/pages/CashDeskPage';
@@ -244,7 +245,9 @@ export const routes: RouteObject[] = [
         path: '/merchant/webhooks',
         element: (
           <RoleGuard roles={['MERCHANT']}>
-            <WebhookResiliencyConsolePage />
+            <MerchantApprovedRoute>
+              <WebhookResiliencyConsolePage />
+            </MerchantApprovedRoute>
           </RoleGuard>
         )
       },
