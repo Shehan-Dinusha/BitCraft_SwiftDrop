@@ -237,9 +237,10 @@ public class CourierShiftService {
     /**
      * Nobody works at night: a shift still open is closed and flagged, so the courier does not look available
      * and the dispatcher sees who did not close properly. Runs every hour from 20:00 to 6:00, so a missed run
-     * is caught by the next one; parcels and cash still held stay listed under the courier.
+     * is caught by the next one; parcels and cash still held stay listed under the courier. A demo run outside
+     * working hours turns it off with {@code SWIFTDROP_SHIFTS_NIGHT_CLOSE_CRON=-}.
      */
-    @Scheduled(cron = "0 0 20-23,0-6 * * *", zone = "Asia/Colombo")
+    @Scheduled(cron = "${swiftdrop.shifts.night-close-cron:0 0 20-23,0-6 * * *}", zone = "Asia/Colombo")
     @Transactional
     public int closeForgottenShifts() {
         List<CourierShift> open = courierShiftRepository.findByShiftStatusNot(ShiftStatus.OFFLINE);
