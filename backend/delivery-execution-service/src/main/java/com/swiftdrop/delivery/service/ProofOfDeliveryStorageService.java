@@ -1,5 +1,7 @@
 package com.swiftdrop.delivery.service;
 
+import com.azure.core.http.HttpClient;
+import com.azure.core.http.jdk.httpclient.JdkHttpClientBuilder;
 import com.azure.storage.blob.BlobClient;
 import com.azure.storage.blob.BlobContainerClient;
 import com.azure.storage.blob.BlobContainerClientBuilder;
@@ -29,6 +31,7 @@ import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.UUID;
@@ -287,8 +290,19 @@ public class ProofOfDeliveryStorageService {
         return azureConnectionString != null && !azureConnectionString.isBlank();
     }
 
+    /**
+     * Java's own HTTP client, with timeouts so a slow Blob call fails with a message instead of leaving the
+     * photo loading forever. Shared: it holds the connection pool.
+     */
+    private static final HttpClient BLOB_HTTP = new JdkHttpClientBuilder()
+            .connectionTimeout(Duration.ofSeconds(10))
+            .responseTimeout(Duration.ofSeconds(20))
+            .readTimeout(Duration.ofSeconds(20))
+            .build();
+
     private BlobContainerClient containerClient() {
         return new BlobContainerClientBuilder()
+                .httpClient(BLOB_HTTP)
                 .connectionString(azureConnectionString)
                 .containerName(azureContainerName)
                 .buildClient();
