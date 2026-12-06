@@ -48,7 +48,7 @@ class AiMcpControllerTest {
                 .andExpect(jsonPath("$.result.tools[0].name").value("track_parcel"))
                 .andExpect(jsonPath("$.result.tools[1].inputSchema.properties.weightKg.maximum").value(50));
         when(tracking.track(eq("SD-ABCD-1234"), any())).thenReturn(Map.of("outcome", "OK", "status", "IN_TRANSIT"));
-        when(pricing.estimate(any(), any(), any(), any())).thenReturn(Map.of("outcome", "OK", "amount", 350));
+        when(pricing.estimate(any(), any(), any(), any(), any())).thenReturn(Map.of("outcome", "OK", "amount", 350));
         for (String params : List.of(
                 "{\"name\":\"track_parcel\",\"arguments\":{\"trackingNumber\":\"SD-ABCD-1234\"}}",
                 "{\"name\":\"calculate_estimate\",\"arguments\":{\"weightKg\":2,\"originCity\":\"COLOMBO\",\"destinationCity\":\"KANDY\"}}")) {

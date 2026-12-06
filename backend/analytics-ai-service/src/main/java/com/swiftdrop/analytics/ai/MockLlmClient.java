@@ -1,6 +1,7 @@
 package com.swiftdrop.analytics.ai;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import java.util.*;
@@ -27,9 +28,7 @@ public class MockLlmClient implements LlmClient {
                 }
                 if (result.has("status")) return Turn.answer("Parcel " + result.path("trackingNumber").asText()
                         + " is currently " + result.path("status").asText() + ".");
-                return Turn.answer("Estimated STANDARD delivery fee: " + result.path("currency").asText()
-                        + " " + result.path("estimatedFee").asText()
-                        + ". This estimate uses actual weight only; dimensions may change the final price.");
+                return Turn.answer(estimateAnswer(result));
             } catch (JsonProcessingException ex) {
                 return Turn.answer("The requested service returned an invalid result. Please try again later.");
             }
@@ -57,9 +56,52 @@ public class MockLlmClient implements LlmClient {
             if (dest == null) return Turn.answer("Which destination district should I use?");
             if (origin == null) return Turn.answer("Which origin district are you sending from? Please reply 'from Colombo', for example.");
             return call("calculate_estimate", Map.of("weightKg", new java.math.BigDecimal(weight.group(1)),
-                    "originCity", origin, "destinationCity", dest));
+                    "originCity", origin, "destinationCity", dest, "speed", speed(lower)));
         }
-        return Turn.answer("I can track a parcel or estimate STANDARD delivery costs. Provide a tracking number, or weight and origin/destination districts.");
+        return Turn.answer("I can track a parcel or estimate delivery costs for Standard, Express and Same day. Provide a tracking number, or weight and origin/destination districts.");
+    }
+
+    /** One named speed, or ALL when the customer named none. */
+    private static String speed(String lower) {
+        if (lower.matches("(?s).*\\bsame[ -]?day\\b.*")) return "SAME_DAY";
+        if (lower.matches("(?s).*\\bexpress\\b.*")) return "EXPRESS";
+        if (lower.matches("(?s).*\\bstandard\\b.*")) return "STANDARD";
+        return "ALL";
+    }
+
+    private static String estimateAnswer(JsonNode result) {
+        var answer = new StringBuilder("Delivery estimate:");
+        for (var option : result.path("options")) {
+            answer.append("\n- ").append(speedName(option.path("speed").asText())).append(": ");
+            if (option.path("available").asBoolean()) {
+                answer.append(result.path("currency").asText()).append(' ').append(option.path("estimatedFee").asText());
+                if (option.hasNonNull("deliverBy")) answer.append(", delivered by ").append(day(option.path("deliverBy").asText()));
+            } else {
+                answer.append(switch (option.path("reason").asText()) {
+                    case "ONE_DISTRICT_ONLY" -> "not available; Same day is only within one district. Choose Express for the next working day.";
+                    default -> "not available now; Same day must be booked by the morning cut-off on a working day. Choose Express for the next working day.";
+                });
+            }
+        }
+        return answer.append("\nThis estimate uses actual weight only; dimensions may change the final price.")
+                .append(" You pay the fee in cash when the courier picks the parcel up.").toString();
+    }
+
+    /** "Thursday 10 December"; the tool already checked it is a date. */
+    private static String day(String isoDate) {
+        try {
+            return java.time.LocalDate.parse(isoDate).format(java.time.format.DateTimeFormatter.ofPattern("EEEE d MMMM", Locale.ENGLISH));
+        } catch (java.time.format.DateTimeParseException ex) {
+            return isoDate;
+        }
+    }
+
+    private static String speedName(String speed) {
+        return switch (speed) {
+            case "EXPRESS" -> "Express";
+            case "SAME_DAY" -> "Same day";
+            default -> "Standard";
+        };
     }
 
     private String districtAfter(String query, String preposition) {

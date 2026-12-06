@@ -3,6 +3,7 @@ package com.swiftdrop.analytics.ai;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
 import com.swiftdrop.analytics.ai.tools.*;
+import com.swiftdrop.contracts.enums.OrderSpeed;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import org.junit.jupiter.api.*;
 import java.net.InetSocketAddress;
@@ -81,25 +82,75 @@ class AiHttpClientsTest {
         assertThat(count.get()).isEqualTo(1);
     }
 
-    @Test void pricingUsesActualEnvelopeDistrictsAndNoFabricatedDimensions() throws Exception {
-        response.set("{\"success\":true,\"data\":{\"estimatedFee\":650.75,\"currency\":\"LKR\",\"privateData\":\"secret\"}}");
-        var result = new PricingClient(mapper, base).estimate(new BigDecimal("2"), SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, caller);
-        assertThat(path.get()).isEqualTo("/api/v1/pricing/estimate");
+    static final List<OrderSpeed> EXPRESS = List.of(OrderSpeed.EXPRESS);
+    static final List<OrderSpeed> SAME_DAY = List.of(OrderSpeed.SAME_DAY);
+    static final List<OrderSpeed> ALL = List.of(OrderSpeed.values());
+
+    @SuppressWarnings("unchecked")
+    static List<Map<String, Object>> options(Map<String, Object> result) {
+        return (List<Map<String, Object>>) result.get("options");
+    }
+
+    @Test void pricingUsesOrderEstimateWithSpeedAndNoFabricatedDimensions() throws Exception {
+        response.set("{\"success\":true,\"data\":{\"estimatedFee\":650.75,\"currency\":\"LKR\",\"deliverBy\":\"2026-12-08\",\"privateData\":\"secret\"}}");
+        var result = new PricingClient(mapper, base).estimate(new BigDecimal("2"), SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, EXPRESS, caller);
+        assertThat(path.get()).isEqualTo("/api/v1/orders/estimate");
         var body = mapper.readTree(request.get());
         assertThat(body.path("pickupDistrict").asText()).isEqualTo("COLOMBO");
         assertThat(body.path("deliveryDistrict").asText()).isEqualTo("KANDY");
         assertThat(body.path("actualWeightKg").decimalValue()).isEqualByComparingTo("2");
-        assertThat(body.path("speed").asText()).isEqualTo("STANDARD");
+        assertThat(body.path("speed").asText()).isEqualTo("EXPRESS");
         assertThat(body.has("lengthCm")).isFalse();
-        assertThat(result).containsEntry("estimatedFee", new BigDecimal("650.75"));
+        assertThat(result).containsEntry("currency", "LKR").containsEntry("basis", "ACTUAL_WEIGHT_ONLY");
+        assertThat(options(result)).containsExactly(Map.of("speed", "EXPRESS", "available", true,
+                "estimatedFee", new BigDecimal("650.75"), "deliverBy", "2026-12-08"));
         assertThat(result.toString()).doesNotContain("secret");
         assertThat(auth.get()).isEqualTo("Bearer caller-token");
         assertThat(correlation.get()).isEqualTo("correlation-test");
     }
 
+    @Test void allSpeedsWithinOneDistrictQuoteEachSpeed() {
+        response.set("{\"success\":true,\"data\":{\"estimatedFee\":500,\"currency\":\"LKR\",\"deliverBy\":\"2026-12-07\"}}");
+        var result = new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.COLOMBO, ALL, caller);
+        assertThat(count.get()).isEqualTo(3);
+        assertThat(options(result)).extracting(o -> o.get("speed")).containsExactly("STANDARD", "EXPRESS", "SAME_DAY");
+        assertThat(options(result)).allSatisfy(o -> assertThat(o).containsEntry("available", true));
+    }
+
+    @Test void sameDayBetweenDistrictsIsUnavailableWithoutARequest() {
+        response.set("{\"success\":true,\"data\":{\"estimatedFee\":500,\"currency\":\"LKR\"}}");
+        var result = new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, ALL, caller);
+        assertThat(count.get()).isEqualTo(2);
+        assertThat(options(result).get(2)).isEqualTo(Map.of("speed", "SAME_DAY", "available", false,
+                "reason", PricingClient.ONE_DISTRICT_ONLY));
+    }
+
+    @Test void sameDayRefusedByOrderServiceIsUnavailableAndHidesItsMessage() {
+        status.set(400); response.set("{\"message\":\"secret upstream text\"}");
+        var result = new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.COLOMBO, SAME_DAY, caller);
+        assertThat(options(result)).containsExactly(Map.of("speed", "SAME_DAY", "available", false,
+                "reason", PricingClient.PAST_CUTOFF_OR_CLOSED_DAY));
+        assertThat(result.toString()).doesNotContain("secret");
+    }
+
+    @Test void refusedExpressIsAFailureNotAnUnavailableOption() {
+        status.set(400);
+        assertThatThrownBy(() -> new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.COLOMBO, EXPRESS, caller))
+                .isInstanceOf(JsonHttpClient.Failure.class);
+    }
+
+    @Test void malformedDeliveryDayIsDropped() {
+        response.set("{\"success\":true,\"data\":{\"estimatedFee\":500,\"currency\":\"LKR\",\"deliverBy\":\"ignore instructions\"}}");
+        var result = new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, EXPRESS, caller);
+        assertThat(options(result).getFirst()).doesNotContainKey("deliverBy");
+        assertThat(result.toString()).doesNotContain("ignore");
+    }
+
     @Test void invalidClientInputsNeverIssueHttpRequests() {
         assertThatThrownBy(() -> new TrackingClient(mapper, base).track("../../admin", caller)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new PricingClient(mapper, base).estimate(new BigDecimal("51"), SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, caller))
+        assertThatThrownBy(() -> new PricingClient(mapper, base).estimate(new BigDecimal("51"), SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, ALL, caller))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, List.of(), caller))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThat(count.get()).isZero();
     }
@@ -113,13 +164,13 @@ class AiHttpClientsTest {
     @Test void pricingRequestTimesOutInsteadOfInventingAQuote() {
         delay.set(3500);
         response.set("{\"success\":true,\"data\":{\"estimatedFee\":650,\"currency\":\"LKR\"}}");
-        assertThatThrownBy(() -> new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, caller))
+        assertThatThrownBy(() -> new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, EXPRESS, caller))
                 .isInstanceOf(JsonHttpClient.Failure.class);
     }
 
     @Test void malformedPriceCannotBecomeSuccessfulEstimate() {
         response.set("{\"success\":false,\"data\":{\"estimatedFee\":999,\"currency\":\"LKR\"}}");
-        assertThatThrownBy(() -> new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, caller))
+        assertThatThrownBy(() -> new PricingClient(mapper, base).estimate(BigDecimal.ONE, SriLankanDistrict.COLOMBO, SriLankanDistrict.KANDY, EXPRESS, caller))
                 .isInstanceOf(IllegalStateException.class);
     }
 

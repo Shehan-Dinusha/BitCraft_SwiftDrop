@@ -5,6 +5,8 @@ import com.swiftdrop.analytics.ai.tools.*;
 import com.swiftdrop.analytics.domain.entity.AiToolInvocationAudit;
 import com.swiftdrop.analytics.domain.repository.AiToolInvocationAuditRepository;
 import com.swiftdrop.analytics.dto.AiChatRequest;
+import com.swiftdrop.contracts.enums.OrderSpeed;
+import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -49,19 +51,79 @@ class AiChatFlowTest {
         assertThat(audit.getCorrelationId()).isEqualTo("test-correlation");
     }
 
-    @Test void pricingAnswerUsesApiAmount() {
-        when(pricing.estimate(any(), any(), any(), any())).thenReturn(Map.of("outcome", "OK", "estimatedFee", 745.25, "currency", "LKR"));
+    @SafeVarargs
+    static Map<String, Object> estimate(Map<String, Object>... options) {
+        return Map.of("outcome", "OK", "currency", "LKR", "options", List.of(options));
+    }
+    static Map<String, Object> option(String speed, Object fee, String deliverBy) {
+        return Map.of("speed", speed, "available", true, "estimatedFee", fee, "deliverBy", deliverBy);
+    }
+
+    @Test void pricingQuotesAllThreeSpeedsByDefault() {
+        when(pricing.estimate(any(), any(), any(), any(), any())).thenReturn(estimate(
+                option("STANDARD", 745.25, "2026-12-10"), option("EXPRESS", 1043.35, "2026-12-08"),
+                Map.of("speed", "SAME_DAY", "available", false, "reason", PricingClient.ONE_DISTRICT_ONLY)));
         var response = chat.chat(new AiChatRequest("How much to send 2 kg from Colombo to Kandy?", null), caller);
-        assertThat(response.reply()).contains("745.25", "LKR", "STANDARD", "dimensions");
-        verify(pricing).estimate(eq(new java.math.BigDecimal("2")), eq(com.swiftdrop.contracts.enums.SriLankanDistrict.COLOMBO),
-                eq(com.swiftdrop.contracts.enums.SriLankanDistrict.KANDY), eq(caller));
+        assertThat(response.reply()).contains("Standard: LKR 745.25, delivered by Thursday 10 December",
+                "Express: LKR 1043.35, delivered by Tuesday 8 December", "Same day: not available", "one district",
+                "dimensions", "cash");
+        verify(pricing).estimate(eq(new java.math.BigDecimal("2")), eq(SriLankanDistrict.COLOMBO),
+                eq(SriLankanDistrict.KANDY), eq(List.of(OrderSpeed.STANDARD, OrderSpeed.EXPRESS, OrderSpeed.SAME_DAY)), eq(caller));
+    }
+
+    @ParameterizedTest @ValueSource(strings = {"EXPRESS:express", "SAME_DAY:same day", "SAME_DAY:same-day", "STANDARD:standard"})
+    void namedSpeedIsQuotedAlone(String caseText) {
+        var speed = OrderSpeed.valueOf(caseText.split(":")[0]);
+        when(pricing.estimate(any(), any(), any(), any(), any())).thenReturn(estimate(option(speed.name(), 900, "2026-12-07")));
+        var response = chat.chat(new AiChatRequest("Price for " + caseText.split(":")[1]
+                + " delivery of 1 kg from Colombo to Colombo?", null), caller);
+        assertThat(response.reply()).contains("LKR 900");
+        verify(pricing).estimate(any(), eq(SriLankanDistrict.COLOMBO), eq(SriLankanDistrict.COLOMBO), eq(List.of(speed)), eq(caller));
+    }
+
+    @Test void sameDayAfterCutoffIsNeverPriced() {
+        when(pricing.estimate(any(), any(), any(), any(), any())).thenReturn(estimate(
+                Map.of("speed", "SAME_DAY", "available", false, "reason", PricingClient.PAST_CUTOFF_OR_CLOSED_DAY)));
+        var response = chat.chat(new AiChatRequest("Same day price for 1 kg from Colombo to Colombo?", null), caller);
+        assertThat(response.reply()).contains("Same day: not available now", "cut-off", "Express").doesNotContain("LKR");
+    }
+
+    @Test void speedArgumentIsChecked() throws Exception {
+        when(pricing.estimate(any(), any(), any(), any(), any())).thenReturn(Map.of("outcome", "OK"));
+        assertThat(tools.execute(call("calculate_estimate",
+                "{\"weightKg\":2,\"originCity\":\"COLOMBO\",\"destinationCity\":\"KANDY\",\"speed\":\"EXPRESS\"}"), caller)
+                .get("outcome")).isEqualTo("OK");
+        verify(pricing).estimate(any(), any(), any(), eq(List.of(OrderSpeed.EXPRESS)), any());
+        for (String bad : List.of("\"OVERNIGHT\"", "\"express\"", "\"\"", "1")) {
+            assertThat(tools.execute(call("calculate_estimate",
+                    "{\"weightKg\":2,\"originCity\":\"COLOMBO\",\"destinationCity\":\"KANDY\",\"speed\":" + bad + "}"), caller)
+                    .get("outcome")).isEqualTo("INVALID_ARGUMENTS");
+        }
+        verifyNoMoreInteractions(pricing);
+    }
+
+    @Test void missingSpeedQuotesEverySpeed() throws Exception {
+        when(pricing.estimate(any(), any(), any(), any(), any())).thenReturn(Map.of("outcome", "OK"));
+        tools.execute(call("calculate_estimate", "{\"weightKg\":2,\"originCity\":\"COLOMBO\",\"destinationCity\":\"KANDY\"}"), caller);
+        verify(pricing).estimate(any(), any(), any(), eq(List.of(OrderSpeed.values())), any());
+    }
+
+    @Test void redactionKeepsDeliveryDatesButNotPhoneNumbers() {
+        assertThat(SafeText.redact("Express by 2026-12-08, call 0771234567 or +94 77 123 4567 or 077-123-4567"))
+                .isEqualTo("Express by 2026-12-08, call [REDACTED] or [REDACTED] or [REDACTED]");
+    }
+
+    @Test void toolDefinitionRequiresSpeed() {
+        var pricingTool = ToolExecutor.definitions().get(1).toString();
+        assertThat(pricingTool).contains("required=[destinationCity, originCity, speed, weightKg]",
+                "enum=[ALL, STANDARD, EXPRESS, SAME_DAY]");
     }
 
     @Test void missingOriginClarifiesAndConversationCanCompleteIt() {
         var first = chat.chat(new AiChatRequest("How much to send 2 kg to Kandy?", null), caller);
         assertThat(first.reply()).contains("origin");
         verifyNoInteractions(pricing);
-        when(pricing.estimate(any(), any(), any(), any())).thenReturn(Map.of("outcome", "OK", "estimatedFee", 500, "currency", "LKR"));
+        when(pricing.estimate(any(), any(), any(), any(), any())).thenReturn(estimate(option("STANDARD", 500, "2026-12-10")));
         var second = chat.chat(new AiChatRequest("from Colombo", first.conversationId()), caller);
         assertThat(second.reply()).contains("500");
         assertThat(second.conversationId()).isEqualTo(first.conversationId());
@@ -119,7 +181,7 @@ class AiChatFlowTest {
 
     @ParameterizedTest @ValueSource(strings = {"0.01", "50"})
     void boundaryWeightsAreAccepted(String weight) throws Exception {
-        when(pricing.estimate(any(), any(), any(), any())).thenReturn(Map.of("outcome", "OK"));
+        when(pricing.estimate(any(), any(), any(), any(), any())).thenReturn(Map.of("outcome", "OK"));
         var result = tools.execute(call("calculate_estimate", "{\"weightKg\":" + weight + ",\"originCity\":\"COLOMBO\",\"destinationCity\":\"KANDY\"}"), caller);
         assertThat(result.get("outcome")).isEqualTo("OK");
     }
