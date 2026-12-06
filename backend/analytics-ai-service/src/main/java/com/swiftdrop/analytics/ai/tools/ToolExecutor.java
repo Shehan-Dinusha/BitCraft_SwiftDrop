@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.swiftdrop.analytics.ai.*;
 import com.swiftdrop.analytics.domain.entity.AiToolInvocationAudit;
 import com.swiftdrop.analytics.domain.repository.AiToolInvocationAuditRepository;
+import com.swiftdrop.contracts.enums.OrderSpeed;
 import com.swiftdrop.contracts.enums.SriLankanDistrict;
 import org.springframework.stereotype.Component;
 import java.math.BigDecimal;
@@ -38,14 +39,18 @@ public class ToolExecutor {
                     validateTracking(number);
                     result = tracking.track(number, context);
                 } else {
-                    if (!fields.equals(Set.of("weightKg", "originCity", "destinationCity"))
+                    // speed may be left out (older MCP clients); it then quotes every speed.
+                    var base = Set.of("weightKg", "originCity", "destinationCity");
+                    var withSpeed = Set.of("weightKg", "originCity", "destinationCity", "speed");
+                    if (!(fields.equals(base) || fields.equals(withSpeed))
                             || !args.path("weightKg").isNumber()) throw new IllegalArgumentException();
                     var weight = args.path("weightKg").decimalValue();
                     validateWeight(weight);
                     var origin = SriLankanDistrict.fromValue(requiredText(args, "originCity"));
                     var dest = SriLankanDistrict.fromValue(requiredText(args, "destinationCity"));
                     if (origin == null || dest == null) throw new IllegalArgumentException();
-                    result = pricing.estimate(weight, origin, dest, context);
+                    var speeds = speeds(fields.contains("speed") ? requiredText(args, "speed") : ALL_SPEEDS);
+                    result = pricing.estimate(weight, origin, dest, speeds, context);
                 }
             }
         } catch (IllegalArgumentException ex) {
@@ -84,6 +89,18 @@ public class ToolExecutor {
         }
     }
 
+    /** The speed argument that quotes every speed: Standard, Express and Same day. */
+    public static final String ALL_SPEEDS = "ALL";
+
+    /** {@code ALL} or one {@link OrderSpeed}; anything else is invalid. */
+    static List<OrderSpeed> speeds(String speed) {
+        if (ALL_SPEEDS.equals(speed)) return List.of(OrderSpeed.values());
+        for (OrderSpeed candidate : OrderSpeed.values()) {
+            if (candidate.name().equals(speed)) return List.of(candidate);
+        }
+        throw new IllegalArgumentException("Unknown speed");
+    }
+
     public static void validateWeight(BigDecimal weight) {
         if (weight == null || weight.compareTo(new BigDecimal("0.01")) < 0 || weight.compareTo(new BigDecimal("50")) > 0) {
             throw new IllegalArgumentException("Weight must be 0.01 to 50 kg");
@@ -94,12 +111,21 @@ public class ToolExecutor {
         Map<String, Object> tracking = Map.of("trackingNumber", Map.of("type", "string", "description", "Public SD- or SWD- tracking number"));
         Map<String, Object> pricing = Map.of("weightKg", Map.of("type", "number", "minimum", 0.01, "maximum", 50),
                 "originCity", Map.of("type", "string", "enum", districts()),
-                "destinationCity", Map.of("type", "string", "enum", districts()));
+                "destinationCity", Map.of("type", "string", "enum", districts()),
+                "speed", Map.of("type", "string", "enum", speedChoices(),
+                        "description", "ALL unless the customer named one speed"));
         return List.of(definition("track_parcel", "Get public parcel status only; ask for tracking number if missing.", tracking),
-                definition("calculate_estimate", "Estimate STANDARD actual-weight-only delivery fee. Ask for missing origin, destination or weight; never infer them.", pricing));
+                definition("calculate_estimate", "Estimate the actual-weight-only delivery fee and promised delivery day "
+                        + "for STANDARD, EXPRESS, SAME_DAY, or ALL three. Ask for missing origin, destination or weight; "
+                        + "never infer them.", pricing));
     }
 
     private static List<String> districts() { return Arrays.stream(SriLankanDistrict.values()).map(Enum::name).toList(); }
+    private static List<String> speedChoices() {
+        List<String> choices = new ArrayList<>(List.of(ALL_SPEEDS));
+        Arrays.stream(OrderSpeed.values()).map(Enum::name).forEach(choices::add);
+        return choices;
+    }
     private static Map<String, Object> definition(String name, String description, Map<String, Object> properties) {
         return Map.of("type", "function", "function", Map.of("name", name, "description", description, "strict", true,
                 "parameters", Map.of("type", "object", "properties", properties,
