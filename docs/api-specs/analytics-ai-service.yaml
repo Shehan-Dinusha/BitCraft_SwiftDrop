@@ -66,7 +66,7 @@ paths:
       tags: [DeliveryChat]
       operationId: deliveryAssistantChat
       summary: Customer-only tracking and pricing chat with at most three tool calls
-      description: Requires CUSTOMER role. Tracking first verifies order ownership through the protected order API, then selects public-safe fields. Other customers' parcels and unknown parcels produce the same unavailable-to-you answer. Ten messages per minute per user per service instance. Conversations expire after 30 minutes of inactivity and are lost on restart. Unknown and foreign conversation IDs both return 404. Estimates use STANDARD speed and actual weight only.
+      description: Requires CUSTOMER role. Tracking first verifies order ownership through the protected order API, then selects public-safe fields. Other customers' parcels and unknown parcels produce the same unavailable-to-you answer. Ten messages per minute per user per service instance. Conversations expire after 30 minutes of inactivity and are lost on restart. Unknown and foreign conversation IDs both return 404. Estimates go through the order estimate (POST /api/v1/orders/estimate), so they carry the promised delivery day and the Same day rules; they quote Standard, Express and Same day unless the customer names one speed, and use actual weight only.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
