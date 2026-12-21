@@ -65,13 +65,13 @@
         <rabbit-amqp-client.version>5.38.0</rabbit-amqp-client.version>
         <!-- Transitive via spring-cloud-starter (api-gateway). -->
         <bouncycastle.version>1.87</bouncycastle.version>
-        <springdoc.version>2.10.1</springdoc.version>
+        <springdoc.version>2.10.2</springdoc.version>
         <swagger-core.version>2.2.56</swagger-core.version>
         <openapi.server.port>8080</openapi.server.port>
 
         <!-- Database -->
         <postgresql.version>42.7.15</postgresql.version>
-        <flyway.version>13.13.0</flyway.version>
+        <flyway.version>13.15.0</flyway.version>
 
         <!-- Messaging -->
         <spring-amqp.version>3.1.7</spring-amqp.version>
@@ -92,8 +92,8 @@
 
         <!-- Maven Plugins -->
         <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
-        <maven-surefire-plugin.version>3.6.1</maven-surefire-plugin.version>
-        <maven-failsafe-plugin.version>3.6.1</maven-failsafe-plugin.version>
+        <maven-surefire-plugin.version>3.7.0</maven-surefire-plugin.version>
+        <maven-failsafe-plugin.version>3.7.0</maven-failsafe-plugin.version>
         <jib-maven-plugin.version>3.4.4</jib-maven-plugin.version>
         <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
 
